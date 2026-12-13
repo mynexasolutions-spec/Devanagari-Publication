@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { ShippingDefaultsContext } from "./ShippingDefaultsContext";
 import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, Truck, X } from "lucide-react";
 import { bulkShipOrder, checkRatesAction, type BulkCourier } from "@/actions/shipments";
@@ -28,7 +29,8 @@ function blocker(order: Order): string | null {
 export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipped: (ids: string[]) => void }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [box, setBox] = useState<Box>({ length: PRESETS[0].length, width: PRESETS[0].width, height: PRESETS[0].height, weight: PRESETS[0].weight });
+  const defaults = useContext(ShippingDefaultsContext);
+  const [box, setBox] = useState<Box>({ length: defaults.length, width: defaults.width, height: defaults.height, weight: defaults.weight });
   const [running, setRunning] = useState(false);
   const [outcomes, setOutcomes] = useState<Outcome[] | null>(null);
   const stopRef = useRef(false);

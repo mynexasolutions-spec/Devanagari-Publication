@@ -37,7 +37,7 @@ export function DeleteButton({
   const confirmDelete = () => {
     setError(null);
     startTransition(async () => {
-      const result = await action(id);
+      const result = await action(id).catch(() => ({ error: "Connection problem. Reload and check before trying again." }));
       if (result.error) {
         setError(result.error);
       }

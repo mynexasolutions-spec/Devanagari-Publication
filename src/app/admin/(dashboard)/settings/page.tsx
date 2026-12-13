@@ -3,6 +3,8 @@ import { revalidatePath } from "next/cache";
 import { card, inputCls, labelCls } from "@/components/admin/ui";
 import { SettingsForm, type SettingsState } from "@/components/admin/SettingsForm";
 import { PageHeader } from "@/components/admin/PageHeader";
+import { ShippingDefaultsForm } from "@/components/admin/ShippingDefaultsForm";
+import { parseShippingDefaults } from "@/lib/shipping-defaults";
 import { SITE_DEFAULTS } from "@/lib/site-settings";
 import { MAX_NOTIFY_RECIPIENTS, parseNotifyEmails } from "@/lib/order-notify";
 
@@ -87,6 +89,9 @@ export default async function SettingsPage() {
   const { data } = await supabase.from("site_settings").select("*").eq("id", 1).maybeSingle();
   const s = { ...SITE_DEFAULTS, ...(data ?? {}) };
   const { data: adminRow } = await supabase.from("admin_settings").select("order_notify_email").eq("id", 1).maybeSingle();
+  // Read on its own, so a database without the new column still shows the rest of the settings.
+  const { data: shipping } = await supabase.from("admin_settings").select("shipping_defaults").eq("id", 1).maybeSingle();
+  const { data: books } = await supabase.from("books").select("id, title").order("title");
 
   return (
     <div className="space-y-6">
@@ -332,6 +337,7 @@ export default async function SettingsPage() {
         </div>
 
       </SettingsForm>
+      <ShippingDefaultsForm defaults={parseShippingDefaults(shipping?.shipping_defaults)} books={books ?? []} />
     </div>
   );
 }

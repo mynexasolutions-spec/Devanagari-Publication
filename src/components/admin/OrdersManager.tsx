@@ -1345,9 +1345,13 @@ function InlineOrderStatusSelect({
         const val = e.target.value;
         setStatus(val);
         startTransition(async () => {
-          const res = await updateOrderStatus(orderId, val);
+          const res = await updateOrderStatus(orderId, val).catch(() => ({ error: "Connection problem." }));
           if (!res?.error) {
             onUpdated(val);
+          } else {
+            // Show what is really saved, and say why.
+            setStatus(currentStatus);
+            window.alert(`Status was not changed. ${res.error}`);
           }
         });
       }}

@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useTransition, useMemo } from "react";
+import { useContext, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
+import { ShippingDefaultsContext } from "./ShippingDefaultsContext";
 import { Truck, X, Search, Check, CheckCircle2, AlertCircle, Clock, Box } from "lucide-react";
 import { createShipmentAction, checkRatesAction } from "@/actions/shipments";
 import type { CourierRate } from "@/lib/ithink";
@@ -8,7 +10,7 @@ import { hasUnshipped, parcelCodAmount, remainingQuantities, type ShippableOrder
 import { btnPrimary, btnSecondary } from "./ui";
 
 export const PRESETS = [
-  { label: "1 Book", length: "22", width: "15", height: "3", weight: "0.4" },
+  { label: "1 Book", length: "24", width: "18", height: "2.3", weight: "0.700" },
   { label: "2-3 Books", length: "25", width: "18", height: "6", weight: "0.9" },
   { label: "Bulk Bundle", length: "30", width: "22", height: "10", weight: "1.8" },
 ];
@@ -65,7 +67,8 @@ export function CreateShipmentButton({
   const [ratesPending, startRatesTransition] = useTransition();
   const [message, setMessage] = useState<{ error?: string; success?: string } | null>(null);
 
-  const [dims, setDims] = useState({ length: "22", width: "15", height: "3", weight: "0.5" });
+  const defaults = useContext(ShippingDefaultsContext);
+  const [dims, setDims] = useState({ length: defaults.length, width: defaults.width, height: defaults.height, weight: defaults.weight });
   const [rates, setRates] = useState<CourierRate[] | null>(null);
   const [ratesError, setRatesError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -121,7 +124,7 @@ export function CreateShipmentButton({
     setRates(null);
     setSelectedIndex(null);
     startRatesTransition(async () => {
-      const result = await checkRatesAction(orderId, buildFormData());
+      const result = await checkRatesAction(orderId, buildFormData()).catch(() => ({ error: "Connection problem. Check your internet and try again." }));
       if ("error" in result) {
         setRatesError(result.error);
       } else {
@@ -143,7 +146,10 @@ export function CreateShipmentButton({
   const handleSubmit = () => {
     setMessage(null);
     startTransition(async () => {
-      const result = await createShipmentAction(orderId, buildFormData());
+      // A dropped connection must not take the page down, and the courier may already have booked the parcel.
+      const result = await createShipmentAction(orderId, buildFormData()).catch(() => ({
+        error: "Connection lost. Reload the page and check this order before trying again: the shipment may already be booked.",
+      }));
       if ("error" in result) {
         setMessage({ error: result.error });
       } else {
@@ -178,7 +184,11 @@ export function CreateShipmentButton({
           setMessage(null);
           setRates(null);
           setSelectedIndex(null);
-          setPicked({});
+          setDims({ length: defaults.length, width: defaults.width, height: defaults.height, weight: defaults.weight });
+          // Only the default books are ticked, when this order has any of them still to send.
+          const wanted = (item: (typeof items)[number]) => defaults.bookIds.includes(item.book_id ?? "");
+          const narrow = items.some((item) => wanted(item) && left[item.id] > 0);
+          setPicked(narrow ? Object.fromEntries(items.filter((item) => !wanted(item)).map((item) => [item.id, 0])) : {});
         }}
         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-700"
       >
@@ -295,6 +305,9 @@ export function CreateShipmentButton({
                   </span>
 
                   <div className="flex items-center gap-1.5">
+                    <Link href="/admin/settings#shipping-defaults" target="_blank" className="mr-1 self-center text-[11px] font-medium text-brand-600 hover:underline">
+                      Change default
+                    </Link>
                     {PRESETS.map((p) => (
                       <button
                         key={p.label}

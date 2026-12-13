@@ -17,7 +17,7 @@ export type Parcel = {
   delivered_at: string | null;
 };
 
-export type ShippableItem = { id: string; product_name: string; quantity: number; unit_price: number };
+export type ShippableItem = { id: string; product_name: string; quantity: number; unit_price: number; book_id?: string | null };
 
 /** A book-wise refund (part-refunds-migration.sql). Unless it failed, its copies are not to be shipped. */
 export type PartRefund = {

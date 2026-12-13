@@ -17,7 +17,7 @@ export default function TrackShipmentInline({ awb, variant = "link", label }: { 
     setError(null);
     setTracking(null);
     startTransition(async () => {
-      const result = await trackShipmentAction(awb);
+      const result = await trackShipmentAction(awb).catch(() => ({ error: "Connection problem. Try again." }));
       if ("error" in result) setError(result.error);
       else setTracking(result.tracking);
     });

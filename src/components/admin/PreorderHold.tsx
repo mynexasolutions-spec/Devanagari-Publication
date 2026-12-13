@@ -35,7 +35,7 @@ export function PreorderHold({
           onClick={() =>
             startTransition(async () => {
               setError(null);
-              const res = await releasePreorder(orderId);
+              const res = await releasePreorder(orderId).catch(() => ({ error: "Connection problem. Try again." }));
               if (res?.error) setError(res.error);
               else onReleased();
             })

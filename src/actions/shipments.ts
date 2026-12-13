@@ -4,6 +4,7 @@ import { createIthinkShipment, trackIthinkShipment, getIthinkRates, fetchIthinkS
 import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchParcels, fetchPartRefunds, parcelCodAmount, resolveSelection, selectionValue, withParcels, type ShippableItem } from '@/lib/parcels'
 import { isAdmin } from '@/lib/require-admin'
+import { isParcelNumber } from '@/lib/shipping-defaults'
 import { syncOrderStatusesFromIthink } from '@/lib/ithink-sync'
 
 export type CreateShipmentResult =
@@ -206,7 +207,7 @@ export async function bulkShipOrder(
     const dims: Record<(typeof BOX_FIELDS)[number], string> = { length: '', width: '', height: '', weight: '' }
     for (const key of BOX_FIELDS) {
       const value = String(box?.[key] ?? '').trim()
-      if (!/^\d{1,3}(\.\d{1,2})?$/.test(value) || Number(value) <= 0) return { error: 'Enter the box size and weight.' }
+      if (!isParcelNumber(value)) return { error: 'Enter the box size and weight.' }
       dims[key] = value
     }
 
