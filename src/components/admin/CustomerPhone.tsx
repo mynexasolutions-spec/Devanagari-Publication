@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Edit3 } from "lucide-react";
+import { Pencil, Phone } from "lucide-react";
 import { adminUpdateOrderPhone } from "@/actions/orders";
+import { CopyButton } from "./OrderExtras";
 
 /** The customer's number on an order, correctable by the admin until a shipment has been created. */
 export function CustomerPhone({
@@ -41,41 +42,51 @@ export function CustomerPhone({
 
   if (value === null) {
     return (
-      <p className="flex items-center gap-2 text-xs text-gray-800">
-        {phone ?? "—"}
+      <div className="flex items-center gap-2.5 px-3 py-1.5">
+        <Phone className="h-3.5 w-3.5 shrink-0 text-gray-500" />
+        <span className="min-w-0 flex-1 text-sm font-semibold tabular-nums tracking-wide text-gray-900">{phone ?? "—"}</span>
         {editable && (
           <button
             type="button"
+            title="Edit number"
+            aria-label="Edit number"
             onClick={() => {
               setError(null);
               setValue(phone ?? "");
             }}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-0.5 font-medium text-gray-700 hover:bg-gray-50"
+            className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-gray-600 hover:bg-white hover:text-brand-700 hover:shadow-sm"
           >
-            <Edit3 className="h-3 w-3" /> Edit
+            <Pencil className="h-3.5 w-3.5" />
           </button>
         )}
-      </p>
+        {phone && <CopyButton iconOnly text={phone} label="Copy number" />}
+      </div>
     );
   }
 
   return (
-    <form onSubmit={save} className="mt-1 space-y-1 text-xs">
-      <div className="flex flex-wrap items-center gap-1.5">
+    <form onSubmit={save} className="space-y-1.5 px-3 py-2 text-xs">
+      <div className="flex items-center gap-2.5">
+        <Phone className="h-3.5 w-3.5 shrink-0 text-gray-500" />
         <input
           type="tel"
           aria-label="Mobile number"
           value={value}
           onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape" || isSaving) return;
+            e.stopPropagation();
+            setValue(null);
+          }}
           required
           maxLength={16}
           autoFocus
-          className="w-36 rounded-md border border-gray-200 px-2 py-1 text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+          className="min-w-0 flex-1 rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-semibold tabular-nums text-gray-900 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
         />
-        <button type="submit" disabled={isSaving} className="cursor-pointer rounded-md bg-brand-600 px-2.5 py-1 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+        <button type="submit" disabled={isSaving} className="cursor-pointer rounded-md bg-brand-600 px-3 py-1.5 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
           {isSaving ? "Saving..." : "Save"}
         </button>
-        <button type="button" onClick={() => setValue(null)} disabled={isSaving} className="cursor-pointer rounded-md border border-gray-200 px-2.5 py-1 font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60">
+        <button type="button" onClick={() => setValue(null)} disabled={isSaving} className="cursor-pointer rounded-md px-2 py-1.5 font-medium text-gray-700 hover:bg-white disabled:opacity-60">
           Cancel
         </button>
       </div>

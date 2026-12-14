@@ -28,6 +28,7 @@ import {
   SlidersHorizontal,
   PackageSearch,
   User,
+  Mail,
   Home,
   Package,
 } from "lucide-react";
@@ -1579,16 +1580,20 @@ function OrderDetailsModal({
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-50 text-sm font-semibold uppercase text-brand-700">
                 {(order.customer_name ?? "Guest").trim().charAt(0) || "G"}
               </span>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-gray-900">{order.customer_name ?? "Guest"}</p>
-                <p className="mt-0.5 break-all text-xs text-gray-800">{order.customer_email ?? "—"}</p>
-                <CustomerPhone
-                  key={order.id}
-                  orderId={order.id}
-                  phone={order.customer_phone}
-                  editable={canEditDelivery}
-                  onSaved={onPhoneSaved}
-                />
+              <p className="min-w-0 break-words text-base font-semibold text-gray-900">{order.customer_name ?? "Guest"}</p>
+            </div>
+            <div className="divide-y divide-gray-200/70 rounded-lg bg-gray-50">
+              <CustomerPhone
+                key={order.id}
+                orderId={order.id}
+                phone={order.customer_phone}
+                editable={canEditDelivery}
+                onSaved={onPhoneSaved}
+              />
+              <div className="flex items-center gap-2.5 px-3 py-1.5">
+                <Mail className="h-3.5 w-3.5 shrink-0 text-gray-500" />
+                <span className="min-w-0 flex-1 break-all text-xs text-gray-900">{order.customer_email ?? "—"}</span>
+                {order.customer_email && <CopyButton iconOnly text={order.customer_email} label="Copy email" />}
               </div>
             </div>
             <div className="mt-auto flex items-center gap-2 border-t border-gray-100 pt-3">

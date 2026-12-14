@@ -25,7 +25,7 @@ export function customerOrders(order: Order, all: Order[]): Order[] {
   );
 }
 
-export function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({ text, label, iconOnly = false }: { text: string; label: string; iconOnly?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -36,10 +36,16 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
           setTimeout(() => setCopied(false), 1500);
         })
       }
-      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+      title={iconOnly ? label : undefined}
+      aria-label={iconOnly ? (copied ? "Copied" : label) : undefined}
+      className={
+        iconOnly
+          ? "inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-gray-600 hover:bg-white hover:text-gray-900 hover:shadow-sm"
+          : "inline-flex cursor-pointer items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+      }
     >
       {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-      {copied ? "Copied" : label}
+      {!iconOnly && (copied ? "Copied" : label)}
     </button>
   );
 }
