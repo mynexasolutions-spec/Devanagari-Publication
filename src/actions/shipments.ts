@@ -6,6 +6,10 @@ import { fetchParcels, fetchPartRefunds, parcelCodAmount, resolveSelection, sele
 import { isAdmin } from '@/lib/require-admin'
 import { isParcelNumber } from '@/lib/shipping-defaults'
 import { syncOrderStatusesFromIthink } from '@/lib/ithink-sync'
+import { createIccShipment, iccConfig, trackIcc } from '@/lib/icc'
+import { syncIccParcels } from '@/lib/icc-sync'
+import { isPartner, partnerOf, PARTNERS, type ShippingPartner } from '@/lib/partners'
+import { createClient } from '@/lib/supabase/server'
 
 export type CreateShipmentResult =
   | { success: true; waybill: string | null; complete: boolean; note?: string }
@@ -15,7 +19,7 @@ export type CreateShipmentResult =
 export type BulkCourier = { courier: string; serviceType: string; fallback: boolean }
 
 export type TrackShipmentResult =
-  | { success: true; tracking: ShipmentTracking }
+  | { success: true; tracking: ShipmentTracking; partner: ShippingPartner }
   | { error: string }
 
 export type CheckRatesResult =
@@ -78,12 +82,12 @@ export type SyncIthinkResult =
 export async function syncWithIthinkAction(): Promise<SyncIthinkResult> {
   try {
     if (!(await isAdmin())) return { error: 'Please sign in as an admin.' }
-    if (!process.env.ITHINK_ACCESS_TOKEN?.trim() || !process.env.ITHINK_SECRET_KEY?.trim()) {
-      return { error: 'iThink Logistics API credentials are not configured on the server.' }
-    }
-    const result = await syncOrderStatusesFromIthink({ force: true })
+    const ithinkReady = Boolean(process.env.ITHINK_ACCESS_TOKEN?.trim() && process.env.ITHINK_SECRET_KEY?.trim())
+    if (!ithinkReady && !iccConfig()) return { error: 'No shipping partner is configured on the server.' }
+    const result = ithinkReady ? await syncOrderStatusesFromIthink({ force: true }) : { checked: 0, updated: 0, cancelled: 0, unknown: 0 }
+    const icc = await syncIccParcels({ force: true, limit: 25 })
     revalidatePath('/admin/orders')
-    return { success: true, checked: result.checked, updated: result.updated, cancelled: result.cancelled ?? 0, unknown: result.unknown ?? 0 }
+    return { success: true, checked: result.checked + icc.checked, updated: result.updated + icc.updated, cancelled: result.cancelled ?? 0, unknown: (result.unknown ?? 0) + icc.unknown }
   } catch (error) {
     console.error('iThink sync failed', error)
     return { error: 'Could not sync with iThink. Please try again.' }
@@ -110,7 +114,9 @@ export async function syncOrderWithIthinkAction(orderId: string): Promise<SyncOr
 
     const before = await snapshot()
     if (!before.order) return { error: 'Order not found.' }
-    const awbs = before.parcels.length ? before.parcels.map((p) => p.awb_number) : before.order.awb_number ? [before.order.awb_number as string] : []
+    const awbs = before.parcels.length
+      ? before.parcels.filter((p) => partnerOf(p) === 'ithink').map((p) => p.awb_number)
+      : before.order.awb_number ? [before.order.awb_number as string] : []
     if (!awbs.length) return { success: true, changed: false, live: [] }
 
     const result = await syncOrderStatusesFromIthink({ orderId, force: true })
@@ -134,11 +140,32 @@ export async function syncOrderWithIthinkAction(orderId: string): Promise<SyncOr
   }
 }
 
+/** Live tracking of one of our parcels, for the admin or the customer who placed that order. */
 export async function trackShipmentAction(awb: string): Promise<TrackShipmentResult> {
   try {
+    if (typeof awb !== 'string' || !/^[\w-]{3,64}$/.test(awb)) return { error: 'Unknown tracking number.' }
+    const supabase = await createClient()
+    const { data: auth } = await supabase.auth.getUser()
+    if (!auth.user) return { error: 'Please log in to track this order.' }
+
+    const admin = createAdminClient()
+    // "*" so this also works before shipping-partners-migration.sql adds the partner columns.
+    const { data: parcel } = await admin.from('shipments').select('*').eq('awb_number', awb).limit(1).maybeSingle()
+    const query = admin.from('orders').select('customer_email,customer_phone')
+    const { data: order } = await (parcel ? query.eq('id', parcel.order_id) : query.eq('awb_number', awb)).limit(1).maybeSingle()
+    if (!order) return { error: 'Unknown tracking number.' }
+    const own = (order.customer_email ?? '').toLowerCase() === (auth.user.email ?? '').toLowerCase()
+    if (!own && !(await isAdmin())) return { error: 'Unknown tracking number.' }
+
+    if (parcel && partnerOf(parcel) === 'icc') {
+      const found = await trackIcc(String(parcel.provider_ref), order.customer_phone as string | null)
+      if (!found) return { error: 'No tracking data yet. It appears once the courier has the parcel.' }
+      return { success: true, tracking: { ...found.tracking, awb }, partner: 'icc' }
+    }
     const tracking = await trackIthinkShipment(awb)
-    return { success: true, tracking }
+    return { success: true, tracking, partner: 'ithink' }
   } catch (error) {
+    console.error('Tracking failed', error)
     return { error: error instanceof Error ? error.message : 'Could not fetch tracking details.' }
   }
 }
@@ -148,26 +175,27 @@ export async function createShipmentAction(orderId: string, formData: FormData):
 
   try {
     if (!(await isAdmin())) return { error: 'Please sign in as an admin.' }
-    const result = await createIthinkShipment(orderId, {
-      length: field('length'),
-      width: field('width'),
-      height: field('height'),
-      weight: field('weight'),
-      courier: field('courier'),
-      serviceType: field('serviceType'),
-      items: chosenItems(formData),
-    })
+    const partner = field('partner') ?? 'ithink'
+    if (!isPartner(partner)) return { error: 'Choose the shipping partner again.' }
+    const box = { length: field('length'), width: field('width'), height: field('height'), weight: field('weight'), items: chosenItems(formData) }
+    let result
+    if (partner === 'icc') {
+      if ([box.length, box.width, box.height, box.weight].some((value) => !isParcelNumber(value ?? ''))) return { error: 'Enter the box size and weight.' }
+      result = await createIccShipment(orderId, box)
+    } else {
+      result = await createIthinkShipment(orderId, { ...box, courier: field('courier'), serviceType: field('serviceType') })
+    }
     revalidatePath('/admin/orders')
-    return shipmentResult(result)
+    return shipmentResult(result, partner)
   } catch (error) {
     return { error: error instanceof Error ? error.message : 'Shipment creation failed unexpectedly.' }
   }
 }
 
-function shipmentResult(result: Awaited<ReturnType<typeof createIthinkShipment>>): CreateShipmentResult {
+function shipmentResult(result: Awaited<ReturnType<typeof createIccShipment>>, partner: ShippingPartner): CreateShipmentResult {
     switch (result.status) {
       case 'created':
-        return { success: true, waybill: result.waybill ?? null, complete: result.complete }
+        return { success: true, waybill: result.waybill ?? null, complete: result.complete, ...(result.note ? { note: result.note } : {}) }
       case 'already_created':
         return { error: 'Every book in this order has already been shipped.' }
       case 'cancelled':
@@ -177,7 +205,7 @@ function shipmentResult(result: Awaited<ReturnType<typeof createIthinkShipment>>
       case 'already_processing':
         return { error: 'A shipment request for this order is already in progress. Try again in a moment.' }
       case 'not_configured':
-        return { error: 'iThink Logistics API credentials are not configured on the server.' }
+        return { error: `${PARTNERS[partner].label} is not set up on the server yet.` }
       case 'failed':
         return { error: result.error }
     }
@@ -193,10 +221,12 @@ export async function bulkShipOrder(
   orderId: string,
   box: Record<string, unknown>,
   choice?: BulkCourier | null,
+  partner: ShippingPartner = 'ithink',
 ): Promise<CreateShipmentResult> {
   try {
     if (!(await isAdmin())) return { error: 'Please sign in as an admin.' }
     if (typeof orderId !== 'string' || !orderId) return { error: 'Order not found.' }
+    if (!isPartner(partner)) return { error: 'Choose the shipping partner again.' }
     let courier: { courier: string; serviceType: string } | null = null
     if (choice) {
       const name = String(choice.courier ?? '').trim().toLowerCase()
@@ -235,6 +265,9 @@ export async function bulkShipOrder(
       if (releaseError) throw releaseError
     }
 
+    if (partner === 'icc') {
+      return shipmentResult(await createIccShipment(orderId, dims), 'icc')
+    }
     let result = await createIthinkShipment(orderId, courier ? { ...dims, ...courier } : dims)
     let note: string | undefined
     // The chosen courier does not reach every pincode. Nothing was booked (no AWB in the message),
@@ -251,7 +284,7 @@ export async function bulkShipOrder(
     }
     // No revalidatePath here: it re-renders the whole orders table after every single order of a run.
     // The Ship Selected dialog refreshes the page once, when the run ends.
-    const final = shipmentResult(result)
+    const final = shipmentResult(result, 'ithink')
     return 'success' in final && note ? { ...final, note } : final
   } catch (error) {
     console.error('Bulk shipment failed for an order', orderId, error)

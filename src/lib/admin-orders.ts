@@ -38,9 +38,13 @@ export async function loadOrdersChunk(supabase: Awaited<ReturnType<typeof create
   if (error) throw new Error(`Loading orders failed: ${error.message}`);
   const orders = ((data ?? []) as Record<string, unknown>[]).map(slimOrder);
   const ids = orders.map((order) => order.id);
+  // Those two read 100 ids per query. Handed one slice at a time, the slices are read side by side.
+  const slices: string[][] = [];
+  for (let i = 0; i < ids.length; i += 100) slices.push(ids.slice(i, i + 100));
   // Refunds are shown only; the server reads them again before shipping or refunding.
-  const [parcels, refunds] = ids.length
-    ? await Promise.all([fetchParcels(supabase, ids), fetchPartRefunds(supabase, ids)])
-    : [[], []];
+  const [parcels, refunds] = await Promise.all([
+    Promise.all(slices.map((slice) => fetchParcels(supabase, slice))).then((found) => found.flat()),
+    Promise.all(slices.map((slice) => fetchPartRefunds(supabase, slice))).then((found) => found.flat()),
+  ]);
   return { orders: withParcels(orders, parcels, refunds) as Order[], total: count ?? orders.length };
 }

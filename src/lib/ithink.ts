@@ -1,15 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fetchParcels, fetchPartRefunds, parcelCodAmount, remainingQuantities, resolveSelection, selectionValue, withParcels } from "@/lib/parcels";
-
-type Order = {
-  id: string; order_number: string; customer_name: string | null; customer_email: string | null;
-  customer_phone: string | null; total_amount: number; payment_method: string | null;
-  shipping_address: string | null; landmark: string | null; city: string | null;
-  state: string | null; pincode: string | null; shipment_status: string | null; is_preorder: boolean | null;
-  shipping_charge: number | null; order_status: string; awb_number: string | null;
-  shipment_response: unknown;
-};
-type OrderItem = { id: string; product_name: string; product_sku: string | null; quantity: number; unit_price: number };
+import { bookParcel } from "@/lib/parcel-booking";
 
 function getConfig() {
   const accessToken = process.env.ITHINK_ACCESS_TOKEN?.trim();
@@ -89,55 +79,7 @@ export interface ShipmentOverrides {
 export async function createIthinkShipment(orderId: string, overrides: ShipmentOverrides = {}) {
   const config = getConfig();
   if (!config) return { status: "not_configured" as const };
-  const admin = createAdminClient();
-  const columns = "id,order_number,customer_name,customer_email,customer_phone,total_amount,payment_method,shipping_address,landmark,city,state,pincode,shipment_status,shipping_charge,is_preorder,order_status,awb_number,shipment_response";
-  const { data: current, error: orderError } = await admin.from("orders")
-    .select(columns).eq("id", orderId).maybeSingle<Order>();
-  if (orderError) throw orderError;
-  if (!current) throw new Error("Order not found for iThink shipment");
-  if (current.shipment_status === "created") return { status: "already_created" as const };
-  if (current.order_status === "cancelled") return { status: "cancelled" as const };
-  // Pre-orders stay unshipped until an admin presses "Release for shipping" (which clears is_preorder).
-  if (current.is_preorder) return { status: "preorder_hold" as const };
-  // Manual retries (e.g. an admin re-submitting with corrected dimensions) can restart from "failed", not just "pending".
-  // The shipment uses the row returned by this claim: customers can't edit the address once it is "processing",
-  // so this is the final address.
-  const { data: order, error: claimError } = await admin.from("orders")
-    .update({ shipment_status: "processing", shipment_error: null }).eq("id", orderId).in("shipment_status", ["pending", "failed", "partial"])
-    .neq("order_status", "cancelled")
-    .select(columns).maybeSingle<Order>();
-  if (claimError) throw claimError;
-  if (!order) return { status: "already_processing" as const };
-  // A failed attempt must not forget parcels that already went out.
-  const fallbackStatus = current.shipment_status === "partial" ? "partial" : "failed";
-  let waybill: string | null = null;
-  try {
-    const { data: items, error: itemsError } = await admin.from("order_items")
-      .select("id,product_name,product_sku,quantity,unit_price").eq("order_id", orderId);
-    if (itemsError) throw itemsError;
-    const allItems = (items || []) as OrderItem[];
-    if (!allItems.length) throw new Error("Order has no items for iThink shipment");
-
-    const [withSent] = withParcels([{ id: orderId, awb_number: order.awb_number, order_items: allItems }], await fetchParcels(admin, [orderId]), await fetchPartRefunds(admin, [orderId]));
-    const selection = resolveSelection(withSent, overrides.items);
-    const left = remainingQuantities(withSent);
-    const complete = allItems.every((item) => (selection[item.id] ?? 0) === left[item.id]);
-    const seq = Math.max(0, ...withSent.shipments.map((parcel) => parcel.seq)) + 1;
-    const orderItems = allItems.filter((item) => selection[item.id]).map((item) => ({ ...item, quantity: selection[item.id] }));
-    // Shipping was charged once per order, so it is declared on the first parcel only.
-    const shippingCharge = seq === 1 ? Number(order.shipping_charge ?? 0) : 0;
-    const codAmount = order.payment_method === "cod" ? parcelCodAmount(withSent, Number(order.total_amount), selection) : 0;
-    // iThink needs a different order number for every parcel; a whole order keeps its own.
-    // After a shipment was cancelled in iThink (see actions/ithink-cancelled.ts) the old number may still be
-    // taken there, so the new booking gets a short unique ending.
-    const rebooking = Boolean((order.shipment_response as { cancelled_in_ithink?: unknown } | null)?.cancelled_in_ithink);
-    const reference = (seq === 1 && complete ? order.order_number : `${order.order_number}-${seq}`)
-      + (rebooking ? `-R${Date.now().toString(36).slice(-4).toUpperCase()}` : "");
-
-    // iThink validates total_amount as merchandise value only (products + shipping) — it must exclude the COD handling fee,
-    // which is instead collected via cod_amount below. Sending the order's grand total here triggers "Invalid order total Amount".
-    const merchandiseTotal = selectionValue(allItems, selection) + shippingCharge;
-
+  return bookParcel(orderId, overrides.items, "ithink", async ({ order, items: orderItems, reference, codAmount, shippingCharge, merchandiseTotal }) => {
     const shipment = {
       waybill: "", order: reference, sub_order: "", order_date: formatDate(), total_amount: merchandiseTotal.toFixed(2),
       name: order.customer_name || "Customer", company_name: "", add: order.shipping_address || "", add2: order.landmark || "", add3: "",
@@ -167,25 +109,10 @@ export async function createIthinkShipment(orderId: string, overrides: ShipmentO
       const remark = (firstShipmentResult as Record<string, unknown>).remark;
       throw new Error(typeof remark === "string" ? remark : "iThink rejected this shipment");
     }
-    waybill = extractWaybill(result);
+    const waybill = extractWaybill(result);
     if (!waybill) throw new Error(`iThink accepted the request but returned no waybill number. Raw response: ${JSON.stringify(result).slice(0, 500)}`);
-    const { error: parcelError } = await admin.from("shipments").insert({
-      id: crypto.randomUUID(), order_id: orderId, seq, awb_number: waybill, courier: overrides.courier || null, cod_amount: codAmount, response: result,
-      items: orderItems.map((item) => ({ order_item_id: item.id, name: item.product_name, quantity: item.quantity })),
-    });
-    if (parcelError) throw new Error(parcelError.message);
-    // orders.awb_number keeps the first parcel's AWB, which the rest of the site uses to mean "dispatch has begun".
-    const { error: updateError } = await admin.from("orders").update({ shipment_status: complete ? "created" : "partial", shipment_id: order.order_number, awb_number: order.awb_number ?? waybill, shipment_response: result, shipment_error: null }).eq("id", orderId);
-    if (updateError) throw new Error(updateError.message);
-    return { status: "created" as const, waybill, complete };
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : "iThink shipment creation failed";
-    // The courier may already have booked the parcel: say so, or a retry would book it twice.
-    const message = waybill ? `Courier booked AWB ${waybill} but it could not be saved. Cancel it in iThink before retrying. (${reason})` : reason;
-    await admin.from("orders").update({ shipment_status: fallbackStatus, shipment_error: message }).eq("id", orderId);
-    console.error("iThink shipment creation failed", { orderId, message });
-    return { status: "failed" as const, error: message };
-  }
+    return { awb: waybill, courier: overrides.courier || null, response: result };
+  });
 }
 
 export interface ShipmentScan {

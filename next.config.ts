@@ -5,6 +5,11 @@ const nextConfig: NextConfig = {
     remotePatterns: [
       {
         protocol: "https",
+        hostname: "ik.imagekit.io",
+        pathname: "/ykag2xkob/**",
+      },
+      {
+        protocol: "https",
         hostname: "res.cloudinary.com",
       },
       {

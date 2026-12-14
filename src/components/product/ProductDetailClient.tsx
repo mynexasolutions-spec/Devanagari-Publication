@@ -1,5 +1,6 @@
 "use client";
 
+import { sized } from "@/lib/imagekit";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -397,7 +398,7 @@ export default function ProductDetailClient({ id }: ProductDetailClientProps) {
                       <div className="w-full h-full relative rounded-[3px] overflow-hidden bg-stone-50 flex items-center justify-center">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                          src={item.image}
+                          src={sized(item.image, 200)}
                           alt={item.title}
                           className="w-full h-full object-contain"
                         />
@@ -493,7 +494,7 @@ export default function ProductDetailClient({ id }: ProductDetailClientProps) {
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={galleryItems[activeImageIndex]?.image || book.image}
+                  src={sized(galleryItems[activeImageIndex]?.image || book.image, 1000)}
                   alt={book.title}
                   className="max-w-full max-h-[240px] sm:max-h-[300px] md:max-h-[450px] lg:max-h-[410px] xl:max-h-[530px] w-auto h-auto object-contain rounded-lg drop-shadow-[0_14px_20px_rgba(0,0,0,0.14)] select-none"
                 />
@@ -1003,7 +1004,7 @@ export default function ProductDetailClient({ id }: ProductDetailClientProps) {
                       <div className="relative h-32 sm:h-40 md:h-44 w-full flex items-center justify-center my-1.5 sm:my-2">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                          src={item.image}
+                          src={sized(item.image, 400)}
                           alt={item.title}
                           className="max-h-full w-auto object-contain drop-shadow-[0_8px_14px_rgba(0,0,0,0.16)] group-hover:scale-[1.03] transition-transform duration-300 select-none"
                         />

@@ -28,6 +28,7 @@ import { useCartWishlist } from "@/components/providers/CartWishlistProvider";
 import { createClient } from "@/lib/supabase/client";
 import { formatShipDate, getSiteSettings, SITE_DEFAULTS } from "@/lib/site-settings";
 import TrackShipmentInline from "@/components/TrackShipmentInline";
+import { PARTNERS, partnerOf } from "@/lib/partners";
 import CustomerParcels from "@/components/account/CustomerParcels";
 import { liveRefunds, orderAwbs, remainingQuantities, type Parcel } from "@/lib/parcels";
 import DeliveryAddressCard from "@/components/account/DeliveryAddressCard";
@@ -171,7 +172,9 @@ async function fetchAccountOrders(email: string, standardDeliveryDays: string): 
       itemsCount: items.reduce((sum, item) => sum + item.quantity, 0),
       items,
       trackingNumber: orderAwbs({ awb_number: order.awb_number as string | null, shipments: order.shipments }).join(", ") || "Not yet assigned",
-      courier: order.shipment_id ? "iThink Logistics" : "Not yet dispatched",
+      courier: order.shipments.length
+        ? [...new Set(order.shipments.map((parcel: { provider?: string | null }) => PARTNERS[partnerOf(parcel)].label))].join(", ")
+        : order.shipment_id ? PARTNERS.ithink.label : "Not yet dispatched",
       confirmedAt: (order.confirmed_at as string | null) ?? null,
       shippedAt: (order.shipped_at as string | null) ?? null,
       deliveredAt: (order.delivered_at as string | null) ?? null,
@@ -1155,7 +1158,7 @@ function AccountPageContent() {
                               </span>
                             )}
                             {order.shipment.parcels.length > 1 || order.shipment.waiting.length > 0
-                              ? order.shipment.parcels.map((parcel, index) => (
+                              ? order.shipment.parcels.map((parcel, index) => parcel.awb_number && (
                                   <TrackShipmentInline key={parcel.id} awb={parcel.awb_number} variant="button" label={`Track Parcel ${index + 1}`} />
                                 ))
                               : order.shipment.awbNumber && <TrackShipmentInline awb={order.shipment.awbNumber} variant="button" />}

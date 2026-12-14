@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { CldUploadWidget } from "next-cloudinary";
+import ImageKitUpload from "./ImageKitUpload";
 import type { ActionResult } from "@/actions/books";
 import { btnPrimary, inputCls, labelCls } from "./ui";
 
@@ -34,7 +34,7 @@ function ImageField({
   label,
   value,
   setValue,
-  placeholder = "https://res.cloudinary.com/...",
+  placeholder = "https://ik.imagekit.io/... or paste image URL",
 }: {
   name: string;
   label: string;
@@ -53,27 +53,12 @@ function ImageField({
           className={inputCls}
           placeholder={placeholder}
         />
-        <CldUploadWidget
-          options={{ cloudName: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME }}
-          signatureEndpoint="/api/cloudinary/sign"
-          onSuccess={(results) => {
-            const info = results.info;
-            const url = Array.isArray(info)
-              ? info[0]?.secure_url
-              : (info as { secure_url?: string })?.secure_url;
-            if (url) setValue(url);
-          }}
+        <ImageKitUpload
+          className="shrink-0 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
+          onUploaded={setValue}
         >
-          {({ open }) => (
-            <button
-              type="button"
-              onClick={() => open()}
-              className="shrink-0 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
-            >
-              Upload
-            </button>
-          )}
-        </CldUploadWidget>
+          Upload
+        </ImageKitUpload>
       </div>
     </div>
   );

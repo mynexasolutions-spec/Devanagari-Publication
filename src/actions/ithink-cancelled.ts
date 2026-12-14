@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchIthinkStatuses, isCancelledStatus } from '@/lib/ithink'
 import { fetchParcels, fetchPartRefunds, hasUnshipped, withParcels, type Parcel, type ShippableItem } from '@/lib/parcels'
 import { isAdmin } from '@/lib/require-admin'
+import { partnerOf } from '@/lib/partners'
 
 // Shipments cancelled in iThink's dashboard still look booked here, so "Ship Selected" skips their orders.
 // These actions find them and take the dead AWB off the order, so it can be shipped again.
@@ -78,7 +79,7 @@ async function loadOpenShipments(admin: Admin, orderIds?: string[]) {
     if (FINISHED.includes(order.order_status ?? '')) return []
     const own = byOrder.get(order.id) ?? []
     const awbs: OpenAwb[] = own.length
-      ? own.filter((p) => p.delivery_status === 'booked').map((p) => ({ awb: p.awb_number, courier: p.courier, parcelId: p.id }))
+      ? own.filter((p) => partnerOf(p) === 'ithink' && p.delivery_status === 'booked').map((p) => ({ awb: p.awb_number, courier: p.courier, parcelId: p.id }))
       : order.order_status === 'shipped'
         ? []
         : [{ awb: order.awb_number, courier: null, parcelId: null }]
@@ -181,7 +182,8 @@ export async function clearCancelledShipments(orderIds: unknown): Promise<ClearC
           left,
           refunds.filter((r) => r.order_id === order.id),
         )
-        patch = { awb_number: left[0].awb_number, shipment_status: hasUnshipped(rest) ? 'partial' : 'created', shipment_error: null }
+        // A parcel still waiting to be booked at another partner has no AWB yet.
+        patch = { awb_number: left.find((p) => p.awb_number)?.awb_number ?? null, shipment_status: hasUnshipped(rest) ? 'partial' : 'created', shipment_error: null }
       }
       // Tells the next booking to use a new iThink order number (lib/ithink.ts), and keeps a note of what was cancelled.
       patch.shipment_response = { cancelled_in_ithink: gone.map((a) => a.awb), cleared_at: new Date().toISOString() }

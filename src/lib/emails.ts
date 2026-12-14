@@ -3,7 +3,7 @@ import { formatShipDate } from '@/lib/site-settings'
 
 const BRAND = '#C61821'
 // public/devanagari_logo.jpeg, hosted so that mail apps can load it.
-const LOGO = 'https://res.cloudinary.com/jjwu4hio/image/upload/v1796382786/devanagari/brand/email-logo.jpg'
+const LOGO = 'https://ik.imagekit.io/ykag2xkob/devanagari/brand/email-logo.jpg'
 
 export function escapeHtml(value: unknown) {
   return String(value ?? '')

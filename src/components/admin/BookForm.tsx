@@ -1,8 +1,9 @@
 "use client";
 
+import { sized } from "@/lib/imagekit";
 import { useEffect, useActionState, useState } from "react";
 import Link from "next/link";
-import { CldUploadWidget } from "next-cloudinary";
+import ImageKitUpload from "./ImageKitUpload";
 import { Save, AlertCircle, Upload, Plus, BookOpen } from "lucide-react";
 import type { ActionResult } from "@/actions/books";
 import type { Database } from "@/types/database";
@@ -610,36 +611,21 @@ export function BookForm({
               name="image_url"
               value={imageUrl}
               onChange={(e) => setImageUrl(e.target.value)}
-              placeholder="https://res.cloudinary.com/... or paste image URL"
+              placeholder="https://ik.imagekit.io/... or paste image URL"
               className={inputCls}
             />
-            <CldUploadWidget
-              options={{
-                cloudName: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
-                resourceType: "image",
-                clientAllowedFormats: ["png", "jpg", "jpeg", "webp", "avif"],
-              }}
-              signatureEndpoint="/api/cloudinary/sign"
-              onSuccess={(results) => {
-                const info = results.info;
-                const url = Array.isArray(info)
-                  ? info[0]?.secure_url
-                  : (info as { secure_url?: string })?.secure_url;
-                if (url) setImageUrl(url);
-              }}
+            <ImageKitUpload
+              className={btnSecondary}
+              onUploaded={setImageUrl}
             >
-              {({ open }) => (
-                <button type="button" onClick={() => open()} className={btnSecondary}>
-                  <Upload className="mr-2 h-4 w-4" />
-                  Upload
-                </button>
-              )}
-            </CldUploadWidget>
+              <Upload className="mr-2 h-4 w-4" />
+              Upload
+            </ImageKitUpload>
           </div>
           {imageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={imageUrl}
+              src={sized(imageUrl, 200)}
               alt="Cover preview"
               className="mt-3 h-32 w-24 rounded-md border border-gray-200 object-cover"
             />

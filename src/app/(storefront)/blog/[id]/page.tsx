@@ -1,3 +1,4 @@
+import { sized } from "@/lib/imagekit";
 import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
@@ -60,7 +61,7 @@ export default async function BlogPostPage({ params }: Props) {
         <div className={`relative h-48 sm:h-64 rounded-2xl overflow-hidden bg-gradient-to-br ${post.imageBg}`}>
           {post.image && (
             <>
-              <Image src={post.image} alt={post.title} fill unoptimized sizes="768px" className="object-cover" />
+              <Image src={sized(post.image, 1200)} alt={post.title} fill unoptimized sizes="768px" className="object-cover" />
               <div className="absolute inset-0 bg-black/20" />
             </>
           )}

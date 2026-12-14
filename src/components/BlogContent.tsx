@@ -1,5 +1,6 @@
 "use client";
 
+import { sized } from "@/lib/imagekit";
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -98,7 +99,7 @@ export default function BlogContent({ settings, items }: { settings: Record<stri
                 <div
                   className={`h-28 bg-gradient-to-br ${post.imageBg} p-4 flex flex-col justify-between text-white relative overflow-hidden shrink-0`}
                 >
-                  {post.image && <><Image src={post.image} alt={post.title} fill unoptimized sizes="400px" className="object-cover" /><div className="absolute inset-0 bg-black/20" /></>}
+                  {post.image && <><Image src={sized(post.image, 800)} alt={post.title} fill unoptimized sizes="400px" className="object-cover" /><div className="absolute inset-0 bg-black/20" /></>}
                   <div className="relative flex items-center justify-between z-10">
                     <span className="px-2 py-0.5 rounded-md bg-white/20 backdrop-blur-md text-[10px] font-bold tracking-wide uppercase">
                       {post.category}

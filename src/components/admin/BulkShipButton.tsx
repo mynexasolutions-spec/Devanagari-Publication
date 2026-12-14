@@ -6,16 +6,21 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, Truck, X } from "lucide-react";
 import { bulkShipOrder, checkRatesAction, type BulkCourier } from "@/actions/shipments";
 import type { CourierRate } from "@/lib/ithink";
+import { PARTNER_IDS, PARTNERS, type ShippingPartner } from "@/lib/partners";
 import { hasUnshipped } from "@/lib/parcels";
 import { PRESETS } from "./CreateShipmentButton";
 import { btnPrimary, btnSecondary } from "./ui";
 import type { Order } from "./OrdersManager";
 
+// Indian Courier allows 50 requests in 5 minutes.
+const ICC_GAP_MS = 6500;
+
 type Box = { length: string; width: string; height: string; weight: string };
 type Outcome = { id: string; orderNumber: string; ok: boolean; text: string };
 
 /** Why an order is left out of a "Ship Selected" run, or null if it can go. The server checks again. */
-function blocker(order: Order): string | null {
+function blocker(order: Order, partner: ShippingPartner): string | null {
+  if (partner === "icc" && order.payment_method === "cod") return "Cash on Delivery (ship with iThink)";
   if (order.order_status === "cancelled" || order.order_status === "payment_failed") return "Cancelled or failed";
   if (order.payment_status?.startsWith("refund")) return "Refunded";
   if (order.payment_method !== "cod" && order.payment_status !== "paid") return "Not paid";
@@ -25,11 +30,13 @@ function blocker(order: Order): string | null {
   return null;
 }
 
-/** Creates an iThink shipment for each selected order, one after another, and reports how each went. */
+/** Creates a shipment for each selected order, one after another, and reports how each went. */
 export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipped: (ids: string[]) => void }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const defaults = useContext(ShippingDefaultsContext);
+  const [partner, setPartner] = useState<ShippingPartner>(defaults.provider);
+  const viaIcc = partner === "icc";
   const [box, setBox] = useState<Box>({ length: defaults.length, width: defaults.width, height: defaults.height, weight: defaults.weight });
   const [running, setRunning] = useState(false);
   const [outcomes, setOutcomes] = useState<Outcome[] | null>(null);
@@ -77,10 +84,10 @@ export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipp
     ? { courier: picked.courier.toLowerCase(), serviceType: picked.serviceType ?? "", fallback }
     : null;
 
-  const ready = orders.filter((order) => !blocker(order));
+  const ready = orders.filter((order) => !blocker(order, partner));
   const skipped = new Map<string, number>();
   for (const order of orders) {
-    const reason = blocker(order);
+    const reason = blocker(order, partner);
     if (reason) skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
   }
   const preorders = ready.filter((order) => order.is_preorder).length;
@@ -103,13 +110,16 @@ export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipp
     const done: Outcome[] = [];
     setOutcomes([]);
     for (const order of list) {
+      if (viaIcc && done.length) await new Promise((resolve) => setTimeout(resolve, ICC_GAP_MS));
       if (stopRef.current) break;
       let outcome: Outcome;
       try {
-        const result = await bulkShipOrder(order.id, box, choice);
+        const result = await bulkShipOrder(order.id, box, viaIcc ? null : choice, partner);
+        // Past their request limit every further order would fail too.
+        if (viaIcc && "error" in result && result.error.includes("50 requests")) stopRef.current = true;
         outcome = "error" in result
           ? { ...order, ok: false, text: result.error }
-          : { ...order, ok: true, text: `AWB ${result.waybill ?? "assigned"}${result.note ? ` (${result.note})` : ""}` };
+          : { ...order, ok: true, text: `${viaIcc ? "Sent, to be booked" : `AWB ${result.waybill ?? "assigned"}`}${result.note ? ` (${result.note})` : ""}` };
       } catch {
         outcome = { ...order, ok: false, text: "Connection problem. Check this order before trying again." };
       }
@@ -146,7 +156,14 @@ export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipp
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={btnPrimary + " px-3 py-1.5 text-xs"}>
+      <button
+        type="button"
+        onClick={() => {
+          setPartner(defaults.provider);
+          setOpen(true);
+        }}
+        className={btnPrimary + " px-3 py-1.5 text-xs"}
+      >
         <Truck className="mr-1.5 h-3.5 w-3.5" />
         Ship Selected ({orders.length})
       </button>
@@ -162,13 +179,33 @@ export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipp
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-semibold text-gray-900">Ship {ready.length} orders through iThink</h3>
+                <h3 className="text-base font-semibold text-gray-900">Ship {ready.length} orders through {PARTNERS[partner].short}</h3>
                 <p className="mt-1 text-xs text-gray-500">Each order goes as one parcel with every book still to send.</p>
               </div>
               <button type="button" onClick={close} disabled={running} aria-label="Close" className="rounded p-1 text-gray-400 hover:bg-gray-100 disabled:opacity-40">
                 <X className="h-5 w-5" />
               </button>
             </div>
+
+            {outcomes === null && (
+              <div className="mt-4 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Shipping partner">
+                {PARTNER_IDS.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={partner === id}
+                    onClick={() => setPartner(id)}
+                    className={`rounded-md border px-3 py-2 text-left text-xs font-semibold ${
+                      partner === id ? "border-brand-500 bg-brand-50 text-gray-900" : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
+                    }`}
+                  >
+                    {PARTNERS[id].label}
+                    {id === defaults.provider && <span className="ml-1 font-normal text-gray-500">(default)</span>}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {skipped.size > 0 && (
               <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
@@ -204,6 +241,12 @@ export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipp
                   {field("height", "Height cm")}
                   {field("weight", "Weight kg")}
                 </div>
+                {viaIcc ? (
+                  <p className="mt-4 rounded-md border border-orange-200 bg-orange-50 p-3 text-xs text-orange-900">
+                    The orders reach your Indian Courier panel as &quot;Not Booked&quot;. Choose couriers and book them there.
+                  </p>
+                ) : (
+                <>
                 <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-gray-500">Courier</p>
                 <div className="mt-2 space-y-1.5 text-sm">
                   <label className="flex cursor-pointer items-center gap-2">
@@ -248,11 +291,13 @@ export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipp
                     </span>
                   </label>
                 )}
+                </>
+                )}
 
                 {preorders > 0 && (
                   <p className="mt-3 text-xs text-gray-600">{preorders} of these are pre-orders. They are released for shipping as they go.</p>
                 )}
-                <p className="mt-2 text-xs text-gray-600">Keep this page open until it finishes (about 3 seconds an order).</p>
+                <p className="mt-2 text-xs text-gray-600">Keep this page open until it finishes (about {viaIcc ? 7 : 3} seconds an order).</p>
                 <div className="mt-5 flex justify-end gap-3">
                   <button type="button" onClick={close} className={btnSecondary}>
                     Cancel
@@ -279,7 +324,7 @@ export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipp
                   </div>
                   <p className="mt-2 flex flex-wrap gap-4 text-xs">
                     <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> {shipped} shipped
+                      <CheckCircle2 className="h-3.5 w-3.5" /> {shipped} {viaIcc ? "sent" : "shipped"}
                     </span>
                     <span className="inline-flex items-center gap-1 font-semibold text-red-700">
                       <AlertCircle className="h-3.5 w-3.5" /> {failed.length} failed

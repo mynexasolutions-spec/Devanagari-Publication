@@ -1,3 +1,4 @@
+import { sized } from "@/lib/imagekit";
 import { createClient } from "@/lib/supabase/server";
 import { createCategory, deleteCategory, updateCategory } from "@/actions/categories";
 import { CategoryForm } from "@/components/admin/CategoryForm";
@@ -55,7 +56,7 @@ export default async function CategoriesPage() {
                   <td className={tableTd}>
                     {c.image_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={c.image_url} alt={c.name} className="h-10 w-10 rounded-md object-cover ring-1 ring-gray-200" />
+                      <img src={sized(c.image_url, 100)} alt={c.name} className="h-10 w-10 rounded-md object-cover ring-1 ring-gray-200" />
                     ) : (
                       <span className="flex h-10 w-10 items-center justify-center rounded-md bg-gray-50 text-xs text-gray-400 ring-1 ring-gray-200">—</span>
                     )}

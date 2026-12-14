@@ -1,5 +1,6 @@
 "use client";
 
+import { sized } from "@/lib/imagekit";
 import React from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -57,7 +58,7 @@ export default function TeamContent({ settings, items }: { settings: Record<stri
               <div className="shrink-0">
                 <div className="w-[96px] h-[96px] sm:w-[110px] sm:h-[110px] rounded-full overflow-hidden bg-gray-100">
                   {member.image ? (
-                    <Image src={member.image} alt={member.name} width={110} height={110} unoptimized className="w-full h-full object-cover" />
+                    <Image src={sized(member.image, 300)} alt={member.name} width={110} height={110} unoptimized className="w-full h-full object-cover" />
                   ) : (
                     <div className={`w-full h-full bg-gradient-to-br ${member.gradient} flex items-center justify-center text-white text-sm font-bold`}>
                       {member.name.split(" ").slice(-2).map((n) => n[0]).join("")}

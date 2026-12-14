@@ -1,5 +1,6 @@
 "use client";
 
+import { sized } from "@/lib/imagekit";
 import React from "react";
 import { Star, ShieldCheck, Sparkles } from "lucide-react";
 
@@ -214,7 +215,7 @@ export function BookCoverCard({
   className?: string;
 }) {
   if (book.image) {
-    return <div className={`relative w-full h-full rounded-[4px] overflow-hidden ${className}`}><Image src={book.image} alt={book.title} fill unoptimized sizes="178px" className="object-cover" /></div>;
+    return <div className={`relative w-full h-full rounded-[4px] overflow-hidden ${className}`}><Image src={sized(book.image, 400)} alt={book.title} fill unoptimized sizes="178px" className="object-cover" /></div>;
   }
   return (
     <div

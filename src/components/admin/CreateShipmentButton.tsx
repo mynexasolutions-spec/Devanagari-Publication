@@ -6,6 +6,7 @@ import { ShippingDefaultsContext } from "./ShippingDefaultsContext";
 import { Truck, X, Search, Check, CheckCircle2, AlertCircle, Clock, Box } from "lucide-react";
 import { createShipmentAction, checkRatesAction } from "@/actions/shipments";
 import type { CourierRate } from "@/lib/ithink";
+import { PARTNER_IDS, PARTNERS, type ShippingPartner } from "@/lib/partners";
 import { hasUnshipped, parcelCodAmount, remainingQuantities, type ShippableOrder } from "@/lib/parcels";
 import { btnPrimary, btnSecondary } from "./ui";
 
@@ -69,6 +70,9 @@ export function CreateShipmentButton({
 
   const defaults = useContext(ShippingDefaultsContext);
   const [dims, setDims] = useState({ length: defaults.length, width: defaults.width, height: defaults.height, weight: defaults.weight });
+  const [partner, setPartner] = useState<ShippingPartner>(defaults.provider);
+  const isCod = order.payment_method === "cod";
+  const viaIcc = partner === "icc";
   const [rates, setRates] = useState<CourierRate[] | null>(null);
   const [ratesError, setRatesError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -113,8 +117,9 @@ export function CreateShipmentButton({
     fd.set("width", dims.width);
     fd.set("height", dims.height);
     fd.set("weight", dims.weight);
-    fd.set("courier", selectedRate?.courier.toLowerCase() ?? "");
-    fd.set("serviceType", selectedRate?.serviceType ?? "");
+    fd.set("partner", partner);
+    fd.set("courier", (!viaIcc && selectedRate?.courier.toLowerCase()) || "");
+    fd.set("serviceType", (!viaIcc && selectedRate?.serviceType) || "");
     fd.set("items", JSON.stringify(selection));
     return fd;
   };
@@ -153,13 +158,17 @@ export function CreateShipmentButton({
       if ("error" in result) {
         setMessage({ error: result.error });
       } else {
+        const rest = result.complete ? "" : " The other books can be sent later.";
         setMessage({
-          success: `Shipment created — AWB ${result.waybill ?? "assigned"}.${result.complete ? "" : " The other books can be sent later."}`,
+          success: viaIcc
+            ? `Sent to Indian Courier. Now book it in their panel; the AWB will show here.${rest}${result.note ? ` ${result.note}` : ""}`
+            : `Shipment created — AWB ${result.waybill ?? "assigned"}.${rest}`,
         });
         setPicked({});
         setRates(null);
         setSelectedIndex(null);
-        setTimeout(() => setOpen(false), 1600);
+        // A note has to be read, so the dialog stays open for it.
+        if (!result.note) setTimeout(() => setOpen(false), viaIcc ? 3000 : 1600);
       }
     });
   };
@@ -184,6 +193,7 @@ export function CreateShipmentButton({
           setMessage(null);
           setRates(null);
           setSelectedIndex(null);
+          setPartner(isCod ? "ithink" : defaults.provider);
           setDims({ length: defaults.length, width: defaults.width, height: defaults.height, weight: defaults.weight });
           // Only the default books are ticked, when this order has any of them still to send.
           const wanted = (item: (typeof items)[number]) => defaults.bookIds.includes(item.book_id ?? "");
@@ -217,9 +227,11 @@ export function CreateShipmentButton({
                   )}
                 </h3>
                 <p className="text-xs text-gray-500">
-                  {isExpress
-                    ? "Customer paid for Express delivery — the fastest courier is pre-selected."
-                    : "Compare courier rates and generate an AWB via iThink Logistics."}
+                  {viaIcc
+                    ? `${isExpress ? "Express order. " : ""}Sends the order to Indian Courier; you book the courier in their panel.`
+                    : isExpress
+                      ? "Customer paid for Express delivery — the fastest courier is pre-selected."
+                      : "Compare courier rates and generate an AWB via iThink Logistics."}
                 </p>
               </div>
               <button
@@ -246,6 +258,36 @@ export function CreateShipmentButton({
                   <span>{message.success}</span>
                 </div>
               )}
+
+              <div>
+                <span className="mb-1.5 block text-xs font-semibold text-gray-700">Shipping partner</span>
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Shipping partner">
+                  {PARTNER_IDS.map((id) => {
+                    const blocked = id === "icc" && isCod;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="radio"
+                        aria-checked={partner === id}
+                        disabled={blocked || pending}
+                        onClick={() => {
+                          setPartner(id);
+                          setMessage(null);
+                        }}
+                        className={`rounded-md border px-3 py-2 text-left text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                          partner === id ? "border-brand-500 bg-brand-50 text-gray-900" : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
+                        }`}
+                      >
+                        {PARTNERS[id].label}
+                        <span className="mt-0.5 block text-[11px] font-normal text-gray-500">
+                          {blocked ? "Not for Cash on Delivery" : id === defaults.provider ? "Default" : id === "icc" ? "Book in their panel" : "AWB made here"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               {/* Which books go in this parcel */}
               <div className="space-y-2 rounded-md border border-gray-200 p-4">
@@ -396,7 +438,14 @@ export function CreateShipmentButton({
                 </div>
               </div>
 
+              {viaIcc && (
+                <p className="rounded-md border border-orange-200 bg-orange-50 p-3 text-xs text-orange-900">
+                  The order reaches your Indian Courier panel as &quot;Not Booked&quot;. Choose the courier and book it there. The AWB then shows here by itself.
+                </p>
+              )}
+
               {/* Rate checker */}
+              {!viaIcc && (
               <button
                 type="button"
                 onClick={handleCheckRates}
@@ -406,15 +455,16 @@ export function CreateShipmentButton({
                 <Search className={`h-4 w-4 ${ratesPending ? "animate-spin" : ""}`} />
                 {ratesPending ? "Checking rates..." : rates ? "Refresh Rates" : "Check Courier Rates"}
               </button>
+              )}
 
-              {ratesError && (
+              {!viaIcc && ratesError && (
                 <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700">
                   {ratesError}
                 </div>
               )}
 
               {/* Rate list */}
-              {rates && rates.length > 0 && (
+              {!viaIcc && rates && rates.length > 0 && (
                 <div className="space-y-2.5">
                   <div>
                     <span className="text-xs font-semibold text-gray-700">
@@ -516,7 +566,7 @@ export function CreateShipmentButton({
                 </div>
               )}
 
-              {rates && rates.length === 0 && !ratesError && (
+              {!viaIcc && rates && rates.length === 0 && !ratesError && (
                 <div className="rounded-md border border-gray-200 bg-gray-50 p-4 text-center text-xs text-gray-500">
                   No couriers currently service this pincode for this weight and payment method.
                 </div>
@@ -526,7 +576,9 @@ export function CreateShipmentButton({
             {/* Footer */}
             <div className="flex items-center justify-between gap-4 border-t border-gray-100 bg-gray-50 px-6 py-4">
               <div className="text-xs">
-                {selectedRate ? (
+                {viaIcc ? (
+                  <span className="text-xs font-semibold text-gray-900">Indian Courier Company</span>
+                ) : selectedRate ? (
                   <div>
                     <span className="block text-[10px] uppercase text-gray-400">Selected</span>
                     <span className="font-semibold text-gray-900">
@@ -554,8 +606,10 @@ export function CreateShipmentButton({
                 >
                   <Truck className="mr-2 h-4 w-4" />
                   {pending
-                    ? "Generating AWB..."
-                    : selectedRate
+                    ? viaIcc ? "Sending..." : "Generating AWB..."
+                    : viaIcc
+                      ? "Send to Indian Courier"
+                      : selectedRate
                       ? `Dispatch via ${selectedRate.courier}`
                       : "Create Shipment"}
                 </button>

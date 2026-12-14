@@ -11,6 +11,9 @@ export type Parcel = {
   awb_number: string;
   courier: string | null;
   cod_amount: number;
+  /** Missing on a database that has not had shipping-partners-migration.sql. */
+  provider?: string | null;
+  provider_ref?: string | null;
   delivery_status: "booked" | "shipped" | "delivered";
   created_at: string;
   shipped_at: string | null;
@@ -70,7 +73,7 @@ export function remainingQuantities(order: ShippableOrder): Record<string, numbe
 export const hasUnshipped = (order: ShippableOrder) => Object.values(remainingQuantities(order)).some((n) => n > 0);
 
 export const orderAwbs = (order: ShippableOrder): string[] =>
-  order.shipments?.length ? order.shipments.map((p) => p.awb_number) : order.awb_number ? [order.awb_number] : [];
+  order.shipments?.length ? order.shipments.map((p) => p.awb_number).filter(Boolean) : order.awb_number ? [order.awb_number] : [];
 
 export const selectionValue = (items: ShippableItem[], selection: Record<string, number>) =>
   items.reduce((sum, item) => sum + Number(item.unit_price) * (selection[item.id] ?? 0), 0);
@@ -110,6 +113,7 @@ export function resolveSelection(order: ShippableOrder, chosen?: unknown): Recor
 }
 
 const COLUMNS = "id,order_id,seq,items,awb_number,courier,cod_amount,delivery_status,created_at,shipped_at,delivered_at";
+const PARTNER_COLUMNS = `${COLUMNS},provider,provider_ref`;
 const PAGE = 1000;
 const ID_CHUNK = 100;
 
@@ -126,11 +130,18 @@ export async function fetchParcels(client: unknown, orderIds?: string[]): Promis
   for (let i = 0; i < (orderIds?.length ?? 0); i += ID_CHUNK) chunks.push(orderIds!.slice(i, i + ID_CHUNK));
 
   const parcels: Parcel[] = [];
+  let columns = PARTNER_COLUMNS;
   for (const ids of chunks) {
     for (let from = 0; ; from += PAGE) {
-      let query = db.from("shipments").select(COLUMNS);
+      let query = db.from("shipments").select(columns);
       if (ids) query = query.in("order_id", ids);
       const { data, error } = await query.order("order_id").order("seq").range(from, from + PAGE - 1);
+      // Before shipping-partners-migration.sql the partner columns do not exist; every parcel is then iThink's.
+      if (error?.code === "42703" && columns !== COLUMNS) {
+        columns = COLUMNS;
+        from -= PAGE;
+        continue;
+      }
       if (error) throw new Error(`Could not read parcels (is shipments-migration.sql applied?): ${error.message}`);
       const rows = (data ?? []) as Parcel[];
       parcels.push(...rows);

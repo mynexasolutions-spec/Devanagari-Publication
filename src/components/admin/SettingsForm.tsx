@@ -40,7 +40,7 @@ export function SettingsForm({
 
       {children}
 
-      <div className="sticky bottom-0 -mx-4 flex items-center justify-between gap-3 border-t border-gray-200 bg-white/90 px-4 py-3 backdrop-blur-md lg:-mx-8 lg:px-8">
+      <div className="sticky bottom-3 z-20 flex items-center justify-between gap-3 rounded-xl bg-white/95 px-4 py-3 shadow-lg ring-1 ring-gray-200 backdrop-blur-md">
         <p className={`text-sm ${state.error && !pending ? "text-red-600" : state.success && !pending && visible ? "text-emerald-600" : "text-gray-500"}`}>
           {pending
             ? "Saving your settings..."

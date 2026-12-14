@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { sized } from "@/lib/imagekit";
 import { useState, useMemo, useEffect, useRef, useTransition } from "react";
 import Link from "next/link";
 import {
@@ -55,6 +56,9 @@ import DeliveryAddressCard from "@/components/account/DeliveryAddressCard";
 import { adminUpdateOrderAddress, type DeliveryAddress } from "@/actions/orders";
 import { hasUnshipped, orderAwbs, type Parcel, type PartRefund } from "@/lib/parcels";
 import { PreorderHold } from "./PreorderHold";
+import { PartnerStats, orderPartners, type PartnerFilter } from "./PartnerStats";
+import { PartnerBadge } from "./PartnerBadge";
+import { PARTNERS, partnerOf } from "@/lib/partners";
 import { TrackShipmentButton } from "./TrackShipmentButton";
 import { DeleteButton } from "./DeleteButton";
 import { btnSecondary, card, pageTitle } from "./ui";
@@ -234,6 +238,7 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
   const [view, setView] = useState<"orders" | "books">("orders");
   const [bookFilter, setBookFilter] = useState("all");
   const [amountFilter, setAmountFilter] = useState("all");
+  const [partnerFilter, setPartnerFilter] = useState<PartnerFilter>("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [pageState, setPageState] = useState({ key: "", page: 1 });
@@ -374,6 +379,8 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
           return false;
         }
 
+        if (partnerFilter !== "all" && !orderPartners(order).includes(partnerFilter)) return false;
+
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase().trim();
           const matchOrderNum = order.order_number?.toLowerCase().includes(q);
@@ -416,10 +423,10 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
         }
         return 0;
       });
-  }, [orders, selectedStatusTab, paymentFilter, dateFilter, customRange, bookFilter, amountFilter, searchQuery, sortBy]);
+  }, [orders, selectedStatusTab, paymentFilter, dateFilter, customRange, bookFilter, amountFilter, partnerFilter, searchQuery, sortBy]);
 
   // Only one page of rows is rendered; thousands at once freeze the browser. Totals, search and export still use every order.
-  const filterKey = [selectedStatusTab, paymentFilter, dateFilter, customRange.from, customRange.to, bookFilter, amountFilter, searchQuery, sortBy, pageSize].join("|");
+  const filterKey = [selectedStatusTab, paymentFilter, dateFilter, customRange.from, customRange.to, bookFilter, amountFilter, partnerFilter, searchQuery, sortBy, pageSize].join("|");
   const rowsPerPage = pageSize || Math.max(1, filteredOrders.length);
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / rowsPerPage));
   // Changing any filter starts again from page 1.
@@ -472,6 +479,7 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
       "Payment Status",
       "Order Status",
       "Shipment Status",
+      "Shipping Partner",
       "AWB Number",
     ];
 
@@ -493,6 +501,7 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
       o.payment_status,
       o.order_status,
       o.shipment_status,
+      orderPartners(o).map((id) => PARTNERS[id].label).join("; "),
       orderAwbs(o).join("; "),
     ]);
 
@@ -681,6 +690,15 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
           );
         })}
       </div>
+
+      <PartnerStats
+        orders={orders}
+        active={partnerFilter}
+        onPick={(next) => {
+          setPartnerFilter(next);
+          setView("orders");
+        }}
+      />
 
       {failedRefunds.length > 0 && (
         <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
@@ -1055,7 +1073,7 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
                             <div className="flex h-11 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md border border-gray-200 bg-gray-100 text-gray-300">
                               {item.books?.image_url ? (
                                 // eslint-disable-next-line @next/next/no-img-element
-                                <img src={item.books.image_url} alt="" loading="lazy" className="h-full w-full object-cover" />
+                                <img src={sized(item.books.image_url, 200)} alt="" loading="lazy" className="h-full w-full object-cover" />
                               ) : (
                                 <BookOpen className="h-3 w-3" />
                               )}
@@ -1142,6 +1160,7 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
                           <ParcelList order={order} compact />
                         ) : order.awb_number ? (
                           <div>
+                            <PartnerBadge partner="ithink" />
                             <div className="flex items-center gap-1 font-mono text-xs font-semibold text-indigo-700">
                               <Truck className="h-3 w-3" />
                               {order.awb_number}
@@ -1702,7 +1721,9 @@ function OrderDetailsModal({
                 {order.shipment_status === "partial" ? "Partially shipped" : (order.shipment_status ?? "Unfulfilled")}
               </StatusPill>
             </div>
-            {order.shipments?.length || order.awb_number ? <IthinkLiveStatus key={order.id} orderId={order.id} /> : null}
+            {(order.shipments?.length ? order.shipments.some((p) => partnerOf(p) === "ithink") : order.awb_number) ? (
+              <IthinkLiveStatus key={order.id} orderId={order.id} />
+            ) : null}
             {order.shipments?.length ? <ParcelList order={order} /> : null}
             {order.shipment_status === "partial" && order.shipment_error && (
               <p className="text-xs text-red-600">Last attempt failed: {order.shipment_error}</p>
@@ -1758,7 +1779,7 @@ function OrderDetailsModal({
                         <div className="relative h-11 w-8 shrink-0 overflow-hidden rounded border border-gray-200 bg-gray-100">
                           {thumb ? (
                             // eslint-disable-next-line @next/next/no-img-element
-                            <img src={thumb} alt="" className="h-full w-full object-cover" />
+                            <img src={sized(thumb, 200)} alt="" className="h-full w-full object-cover" />
                           ) : (
                             <div className="flex h-full w-full items-center justify-center text-gray-500">
                               <BookOpen className="h-3.5 w-3.5" />

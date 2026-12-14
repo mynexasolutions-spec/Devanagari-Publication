@@ -1,4 +1,5 @@
 "use client";
+import { sized } from "@/lib/imagekit";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronUp, ChevronDown, ChevronRight } from "lucide-react";
@@ -267,7 +268,7 @@ export default function WhatsNewSection({
                   <Link href={u.href} className="group py-2.5 sm:py-3 flex items-center gap-3 sm:gap-3.5 w-full">
                     <div className="shrink-0 w-[64px] h-[56px] sm:w-[72px] sm:h-[64px] rounded-[10px] overflow-hidden border border-gray-100 bg-gray-50">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={u.image} alt={u.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                      <img src={sized(u.image, 700)} alt={u.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <h4 className="font-serif font-bold text-[14px] sm:text-[16px] leading-snug line-clamp-2 transition-colors" style={{ color: NAVY }}>

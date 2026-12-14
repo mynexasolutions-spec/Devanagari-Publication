@@ -6,7 +6,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Loader2, RefreshCw, X } from 
 import { syncWithIthinkAction, type SyncIthinkResult } from "@/actions/shipments";
 import { btnSecondary } from "./ui";
 
-/** Pulls the live iThink status of every open shipment now and says what changed. */
+/** Pulls the live status of every open shipment from both shipping partners and says what changed. */
 export function SyncIthinkButton() {
   const router = useRouter();
   const [running, setRunning] = useState(false);
@@ -28,7 +28,7 @@ export function SyncIthinkButton() {
     <>
       <button type="button" onClick={run} disabled={running} className={btnSecondary + " disabled:opacity-60"}>
         {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
-        {running ? "Syncing..." : "Sync with iThink"}
+        {running ? "Syncing..." : "Sync tracking"}
       </button>
 
       {result && (
@@ -64,7 +64,7 @@ export function SyncIthinkButton() {
                 </p>
               )}
               {result.unknown > 0 && (
-                <p className="text-xs text-gray-500">iThink did not answer for {result.unknown}; sync again in a while.</p>
+                <p className="text-xs text-gray-500">No update yet for {result.unknown}; sync again in a while.</p>
               )}
             </div>
           )}

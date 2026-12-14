@@ -1,5 +1,6 @@
 "use client";
 
+import { sized } from "@/lib/imagekit";
 import { BookOpen, Download } from "lucide-react";
 import { downloadCsv } from "@/lib/csv";
 import { paymentBucket } from "@/lib/order-payment";
@@ -101,7 +102,7 @@ export function BookWiseOrders({ orders, onViewOrders }: { orders: Order[]; onVi
                     <div className="flex h-12 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-gray-200 bg-gray-100 text-gray-300">
                       {row.image ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={row.image} alt="" loading="lazy" className="h-full w-full object-cover" />
+                        <img src={sized(row.image, 200)} alt="" loading="lazy" className="h-full w-full object-cover" />
                       ) : (
                         <BookOpen className="h-4 w-4" />
                       )}

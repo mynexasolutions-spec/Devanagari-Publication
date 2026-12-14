@@ -12,6 +12,8 @@ import { trackShipmentAction } from "@/actions/shipments";
 import type { ShipmentTracking } from "@/lib/ithink";
 import ShipmentTimeline from "@/components/ShipmentTimeline";
 import { btnSecondary } from "./ui";
+import { PartnerBadge } from "./PartnerBadge";
+import type { ShippingPartner } from "@/lib/partners";
 
 export function TrackShipmentButton({ awb }: { awb: string }) {
   const [open, setOpen] = useState(false);
@@ -19,6 +21,7 @@ export function TrackShipmentButton({ awb }: { awb: string }) {
   const [tracking, setTracking] = useState<ShipmentTracking | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [partner, setPartner] = useState<ShippingPartner | null>(null);
 
   const load = () => {
     setOpen(true);
@@ -27,7 +30,10 @@ export function TrackShipmentButton({ awb }: { awb: string }) {
     startTransition(async () => {
       const result = await trackShipmentAction(awb).catch(() => ({ error: "Connection problem. Try again." }));
       if ("error" in result) setError(result.error);
-      else setTracking(result.tracking);
+      else {
+        setTracking(result.tracking);
+        setPartner(result.partner);
+      }
     });
   };
 
@@ -59,6 +65,7 @@ export function TrackShipmentButton({ awb }: { awb: string }) {
                 <h3 className="text-lg font-semibold text-gray-900">Track Shipment</h3>
                 <div className="mt-0.5 flex items-center gap-1.5">
                   <span className="font-mono text-xs text-gray-600">AWB: {awb}</span>
+                  {partner && <PartnerBadge partner={partner} />}
                   <button
                     type="button"
                     onClick={copyAwb}

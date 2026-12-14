@@ -114,7 +114,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
       (o.order_status === "confirmed" || o.shipment_status === "partial") &&
       !o.payment_status?.startsWith("refund") &&
       !o.is_preorder &&
-      (o.shipment_status === "partial" || !o.awb_number)
+      (o.shipment_status === "partial" || (!o.awb_number && o.shipment_status !== "created"))
   ).length;
 
   const now = new Date();

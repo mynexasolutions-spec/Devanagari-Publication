@@ -6,6 +6,7 @@ import { after } from 'next/server'
 import { syncRefundStatuses } from '@/lib/refund-sync'
 import { syncOrderStatusesFromIthink } from '@/lib/ithink-sync'
 import { fetchParcels, fetchPartRefunds, withParcels } from '@/lib/parcels'
+import { syncIccParcels } from '@/lib/icc-sync'
 import { syncPartRefunds } from '@/lib/part-refund-sync'
 import { isAdmin } from '@/lib/require-admin'
 import type { ActionResult } from './books'
@@ -81,6 +82,7 @@ export async function getAccountOrders() {
   // Refund progress is refreshed in the background (throttled) and shows on the next visit.
   after(() => syncRefundStatuses())
   after(() => syncPartRefunds())
+  after(() => syncIccParcels({ email: cleanEmail, limit: 5 }).catch(() => undefined))
   const admin = createAdminClient()
   const { data, error } = await admin
     .from('orders')

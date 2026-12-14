@@ -1,14 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CldUploadWidget } from "next-cloudinary";
+import ImageKitUpload from "./ImageKitUpload";
 import { Upload, FileText, Video, ExternalLink, CheckCircle2, Loader2 } from "lucide-react";
-import { uploadToCloudinary } from "@/lib/cloudinary-upload";
+import { uploadToImageKit } from "@/lib/imagekit-upload";
 
-const videoFormats = ["mp4", "webm", "mov"];
-
-// Cloudinary's free plan limit for a PDF. Raise it if the plan changes.
-const PDF_MAX_BYTES = 10 * 1024 * 1024;
+// ImageKit's free plan limit for one file. Raise it if the plan changes.
+const PDF_MAX_BYTES = 25 * 1024 * 1024;
 // Compression runs in the browser's memory, so very large files are not attempted.
 const PDF_MAX_INPUT_BYTES = 100 * 1024 * 1024;
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(2)} MB`;
@@ -54,10 +52,10 @@ export default function MediaUploadField({
           ? `Compressed ${mb(original.length)} to ${mb(result.length)}.`
           : `${mb(original.length)}, could not be made smaller without quality loss.`;
       if (result.length > PDF_MAX_BYTES) {
-        return fail(`${sizes} Cloudinary accepts up to ${mb(PDF_MAX_BYTES)}, so it was not uploaded.`);
+        return fail(`${sizes} ImageKit accepts up to ${mb(PDF_MAX_BYTES)}, so it was not uploaded.`);
       }
       setBusy("Uploading...");
-      setValue(await uploadToCloudinary(new Blob([result.slice()], { type: "application/pdf" }), file.name));
+      setValue(await uploadToImageKit(new Blob([result.slice()], { type: "application/pdf" }), file.name));
       setNote({ text: `Uploaded. ${sizes}`, failed: false });
     } catch (error) {
       fail(error instanceof Error ? error.message : "Upload failed.");
@@ -127,33 +125,19 @@ export default function MediaUploadField({
             </button>
           </>
         ) : (
-          <CldUploadWidget
-            signatureEndpoint="/api/cloudinary/sign"
-            options={{
-              multiple: false,
-              resourceType: "auto",
-              clientAllowedFormats: videoFormats,
-              sources: ["local", "url"],
-            }}
-            onSuccess={(result) => {
-              if (result.info && typeof result.info === "object" && "secure_url" in result.info) {
-                setValue(String(result.info.secure_url));
-              }
-            }}
+          <ImageKitUpload kind="video"
+            className={buttonCls}
+            onUploaded={setValue}
           >
-            {({ open }) => (
-              <button type="button" onClick={() => open()} className={buttonCls}>
-                <Upload className="h-3.5 w-3.5" />
-                Upload Video
-              </button>
-            )}
-          </CldUploadWidget>
+            <Upload className="h-3.5 w-3.5" />
+            Upload Video
+          </ImageKitUpload>
         )}
       </div>
 
       {kind === "file" && (
         <p role="status" className={`mt-1.5 text-[11px] ${note.failed ? "font-semibold text-red-600" : "text-gray-500"}`}>
-          {note.text || "PDF is compressed without quality loss, then uploaded (max 10 MB)."}
+          {note.text || "PDF is compressed without quality loss, then uploaded (max 25 MB)."}
         </p>
       )}
     </div>

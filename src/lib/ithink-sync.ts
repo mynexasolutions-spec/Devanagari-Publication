@@ -2,6 +2,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchParcels, type Parcel } from "@/lib/parcels";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { isCancelledStatus } from "@/lib/ithink";
+import { progressFromParcels, setOrderProgress, type ProgressOrder } from "@/lib/order-progress";
+import { partnerOf } from "@/lib/partners";
 
 // Keeps orders.order_status in step with iThink Logistics' live tracking.
 // Orders only move forward (confirmed -> shipped -> delivered); a cancelled shipment never cancels the order.
@@ -121,7 +123,9 @@ export async function syncOrderStatusesFromIthink({
 
   const awbs = orders.flatMap((order) => {
     const own = byOrder.get(order.id as string);
-    return own ? own.filter((p) => p.delivery_status !== "delivered").map((p) => p.awb_number) : [order.awb_number as string];
+    return own
+      ? own.filter((p) => partnerOf(p) === "ithink" && p.delivery_status !== "delivered").map((p) => p.awb_number)
+      : [order.awb_number as string];
   });
   const tracking = await trackAll(awbs);
   const cancelled = awbs.filter((awb) => tracking[awb] && isCancelledStatus(String(tracking[awb].current_status ?? ""))).length;
@@ -130,44 +134,28 @@ export async function syncOrderStatusesFromIthink({
   let updated = 0;
   for (const order of orders) {
     const own = byOrder.get(order.id as string);
-    let next: "shipped" | "delivered" | null = null;
-    let shippedAt: string | null = null;
-    let deliveredAt: string | null = null;
-
     if (!own) {
       const entry = tracking[order.awb_number as string];
-      if (!entry) continue;
-      next = statusFrom(String(entry.current_status ?? ""));
-      ({ shippedAt, deliveredAt } = timesFrom(entry));
-    } else {
-      for (const parcel of own) {
-        const entry = tracking[parcel.awb_number];
-        const status = entry ? statusFrom(String(entry.current_status ?? "")) : null;
-        if (!entry || !status || status === parcel.delivery_status) continue;
-        const times = timesFrom(entry);
-        const patch = {
-          delivery_status: status,
-          shipped_at: parcel.shipped_at ?? times.shippedAt,
-          delivered_at: status === "delivered" ? times.deliveredAt : parcel.delivered_at,
-        };
-        const { error: parcelError } = await admin.from("shipments").update(patch).eq("id", parcel.id);
-        if (!parcelError) Object.assign(parcel, patch);
-      }
-      const moved = own.filter((p) => p.delivery_status !== "booked");
-      if (!moved.length) continue;
-      next = order.shipment_status === "created" && own.every((p) => p.delivery_status === "delivered") ? "delivered" : "shipped";
-      shippedAt = moved.map((p) => p.shipped_at).filter(Boolean).sort()[0] ?? new Date().toISOString();
-      deliveredAt = moved.map((p) => p.delivered_at).filter(Boolean).sort().at(-1) ?? new Date().toISOString();
+      const next = entry ? statusFrom(String(entry.current_status ?? "")) : null;
+      if (!entry || !next) continue;
+      const { shippedAt, deliveredAt } = timesFrom(entry);
+      if (await setOrderProgress(order as unknown as ProgressOrder, next, shippedAt, deliveredAt)) updated++;
+      continue;
     }
-    if (!next || next === order.order_status) continue;
-
-    const patch: Record<string, unknown> = { order_status: next };
-    if (!order.confirmed_at) patch.confirmed_at = order.created_at;
-    if (!order.shipped_at) patch.shipped_at = shippedAt;
-    if (next === "delivered" && !order.delivered_at) patch.delivered_at = deliveredAt;
-
-    const { error: updateError } = await admin.from("orders").update(patch).eq("id", order.id);
-    if (!updateError) updated++;
+    for (const parcel of own) {
+      const entry = tracking[parcel.awb_number];
+      const status = entry ? statusFrom(String(entry.current_status ?? "")) : null;
+      if (!entry || !status || status === parcel.delivery_status) continue;
+      const times = timesFrom(entry);
+      const patch = {
+        delivery_status: status,
+        shipped_at: parcel.shipped_at ?? times.shippedAt,
+        delivered_at: status === "delivered" ? times.deliveredAt : parcel.delivered_at,
+      };
+      const { error: parcelError } = await admin.from("shipments").update(patch).eq("id", parcel.id);
+      if (!parcelError) Object.assign(parcel, patch);
+    }
+    if (await progressFromParcels(order as unknown as ProgressOrder, own)) updated++;
   }
   const statuses = Object.fromEntries(
     Object.entries(tracking).map(([awb, entry]) => [awb, String(entry.current_status ?? "")]),

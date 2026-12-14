@@ -1,5 +1,6 @@
 import TrackShipmentInline from "@/components/TrackShipmentInline";
 import { PARCEL_STATUS_LABELS, type Parcel } from "@/lib/parcels";
+import { awaitingBooking, PARTNERS, partnerOf } from "@/lib/partners";
 
 /** The customer's view of an order sent in one or more parcels. */
 export default function CustomerParcels({
@@ -20,7 +21,7 @@ export default function CustomerParcels({
               Parcel {index + 1}
               {parcels.length > 1 ? ` of ${parcels.length}` : ""}
             </span>
-            <span className="font-semibold text-[#C61821]">{PARCEL_STATUS_LABELS[parcel.delivery_status]}</span>
+            <span className="font-semibold text-[#C61821]">{awaitingBooking(parcel) ? "Being prepared" : PARCEL_STATUS_LABELS[parcel.delivery_status]}</span>
           </div>
           <ul className="text-gray-700">
             {parcel.items.map((line) => (
@@ -29,13 +30,25 @@ export default function CustomerParcels({
               </li>
             ))}
           </ul>
-          <p className="text-gray-600">
-            AWB: <span className="font-mono font-bold text-gray-900">{parcel.awb_number}</span>
-          </p>
+          {parcel.awb_number ? (
+            <>
+              <p className="text-gray-600">
+                Shipped with{" "}
+                <span className="font-semibold text-gray-900">
+                  {parcel.courier && partnerOf(parcel) === "icc" ? `${parcel.courier} (${PARTNERS.icc.label})` : PARTNERS[partnerOf(parcel)].label}
+                </span>
+              </p>
+              <p className="text-gray-600">
+                AWB: <span className="font-mono font-bold text-gray-900">{parcel.awb_number}</span>
+              </p>
+            </>
+          ) : (
+            <p className="text-gray-600">Your tracking number will appear here once the courier is booked.</p>
+          )}
           {isCod && Number(parcel.cod_amount) > 0 && parcel.delivery_status !== "delivered" && (
             <p className="font-semibold text-amber-700">Pay ₹{parcel.cod_amount} in cash for this parcel.</p>
           )}
-          <TrackShipmentInline awb={parcel.awb_number} />
+          {parcel.awb_number && <TrackShipmentInline awb={parcel.awb_number} />}
         </div>
       ))}
       {waiting.length > 0 && (

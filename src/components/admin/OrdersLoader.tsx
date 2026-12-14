@@ -28,11 +28,15 @@ async function fetchChunk(from: number): Promise<Chunk> {
   }
 }
 
-async function fetchEverything(onProgress: (loaded: number, total: number) => void): Promise<Order[]> {
+async function fetchEverything(
+  onProgress: (loaded: number, total: number) => void,
+  onNewest: (newest: Order[]) => void,
+): Promise<Order[]> {
   const first = await fetchChunk(0);
   // Keyed by id: an order placed between two requests shifts the rows and would repeat one.
   const byId = new Map(first.orders.map((order) => [order.id, order]));
   onProgress(byId.size, first.total);
+  if (first.orders.length < first.total) onNewest(first.orders);
   const size = first.orders.length;
   const starts: number[] = [];
   for (let from = size; size > 0 && from < first.total; from += size) starts.push(from);
@@ -57,6 +61,9 @@ export function OrdersLoader({
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [progress, setProgress] = useState({ loaded: 0, total: 0 });
   const [failed, setFailed] = useState<"" | "network" | "signed-out">("");
+  // True while the screen holds only the newest orders and the older ones are still on their way.
+  const [partial, setPartial] = useState(false);
+  const shown = useRef(false);
   const running = useRef(false);
   const again = useRef(false);
 
@@ -70,9 +77,22 @@ export function OrdersLoader({
     do {
       again.current = false;
       try {
-        const next = await fetchEverything((loaded, total) => setProgress({ loaded, total }));
+        const next = await fetchEverything(
+          (loaded, total) => setProgress({ loaded, total }),
+          (newest) => {
+            // Only when the screen is still empty: a full list is never swapped for a shorter one.
+            if (shown.current || again.current) return;
+            shown.current = true;
+            setOrders(newest);
+            setPartial(true);
+          },
+        );
         // A list fetched before the latest change would undo it on screen.
-        if (!again.current) setOrders(next);
+        if (!again.current) {
+          shown.current = true;
+          setOrders(next);
+          setPartial(false);
+        }
         setFailed("");
       } catch (error) {
         console.error("Loading orders failed", error);
@@ -93,7 +113,9 @@ export function OrdersLoader({
       <span className="font-medium">
         {failed === "signed-out"
           ? "You have been signed out. Log in again."
-          : orders
+          : partial
+            ? `Older orders did not load. Only the newest ${orders?.length ?? 0} are shown.`
+            : orders
             ? "Could not refresh the orders. You are seeing the earlier list."
             : "Could not load the orders. Check your internet connection."}
       </span>
@@ -122,6 +144,12 @@ export function OrdersLoader({
   return (
     <ShippingDefaultsContext.Provider value={shippingDefaults}>
       {notice}
+      {partial && !failed && (
+        <div role="status" className="mb-4 flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+          Loading older orders {progress.loaded} / {progress.total}. Counts, search and export are incomplete until then.
+        </div>
+      )}
       <OrdersManager orders={orders} initialQuery={initialQuery} />
     </ShippingDefaultsContext.Provider>
   );
