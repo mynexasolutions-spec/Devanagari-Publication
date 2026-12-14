@@ -30,6 +30,7 @@ import {
   Package,
 } from "lucide-react";
 import { useCartWishlist, CartItem } from "@/components/providers/CartWishlistProvider";
+import InAppBrowserNotice from "@/components/layout/InAppBrowserNotice";
 import { createClient } from "@/lib/supabase/client";
 import { Coupon, couponDiscount, lookupCoupon } from "@/lib/coupon-shared";
 import { PREORDER_MIX_MESSAGE, summarizePreorder, type PreorderBook } from "@/lib/preorder";
@@ -963,6 +964,9 @@ export default function CheckoutPage() {
                   </p>
                 </div>
               </div>
+              {/* Again next to the payment choice, where it matters most. */}
+              <InAppBrowserNotice className="mb-4 rounded-lg border border-amber-200" />
+
               {formErrors.payment && (
                 <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{formErrors.payment}</p>
               )}
