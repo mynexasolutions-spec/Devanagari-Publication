@@ -164,6 +164,32 @@ export async function adminUpdateOrderAddress(
   return { success: true, address: parsed.address }
 }
 
+/** Admin correction of the customer's mobile number on one order, until a shipment exists. */
+export async function adminUpdateOrderPhone(orderId: string, input: string): Promise<{ error: string } | { success: true; phone: string }> {
+  if (!(await isAdmin())) return { error: 'Please sign in as an admin.' }
+  if (typeof orderId !== 'string' || !orderId) return { error: 'Order not found.' }
+  // Spaces, dashes and a leading +91 or 0 are how numbers get pasted.
+  const phone = cleanText(input).replace(/[\s()-]/g, '').replace(/^(\+91|91(?=\d{10}$)|0)/, '')
+  if (!/^[6-9]\d{9}$/.test(phone)) return { error: 'Please enter a valid 10-digit mobile number.' }
+
+  // A booked parcel keeps the number the courier was given.
+  const { data: changed, error } = await createAdminClient()
+    .from('orders')
+    .update({ customer_phone: phone })
+    .eq('id', orderId)
+    .in('order_status', ['pending', 'confirmed'])
+    .in('shipment_status', ['pending', 'failed'])
+    .is('awb_number', null)
+    .select('id')
+  if (error) {
+    console.error('Admin phone update failed', error)
+    return { error: 'Could not save the number. Please try again.' }
+  }
+  if (!changed?.length) return { error: 'This order is already being shipped or is closed, so the number cannot be changed.' }
+  revalidatePath('/admin/orders')
+  return { success: true, phone }
+}
+
 /** Lets a signed-in customer correct the delivery address of their own order until a shipment exists. */
 export async function updateOrderAddress(
   orderId: string,

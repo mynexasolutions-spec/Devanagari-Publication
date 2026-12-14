@@ -48,6 +48,7 @@ import { getPaymentReason } from "@/actions/payments";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
 import { CreateShipmentButton } from "./CreateShipmentButton";
 import { ParcelList } from "./ParcelList";
+import { CustomerPhone } from "./CustomerPhone";
 import { CopyButton, CustomerHistory, UnpaidActions, customerOrders, isUnpaidOnline } from "./OrderExtras";
 import DeliveryAddressCard from "@/components/account/DeliveryAddressCard";
 import { adminUpdateOrderAddress, type DeliveryAddress } from "@/actions/orders";
@@ -1300,6 +1301,9 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
             setOrders((prev) => prev.map((o) => (o.id === selectedOrder.id ? { ...o, ...values } : o)));
             setSelectedOrder((prev) => (prev ? { ...prev, ...values } : null));
           }}
+          onPhoneSaved={(phone) =>
+            setOrders((prev) => prev.map((o) => (o.id === selectedOrder.id ? { ...o, customer_phone: phone } : o)))
+          }
           onAddressSaved={(saved) => {
             const values = {
               shipping_address: saved.address,
@@ -1396,6 +1400,7 @@ function OrderDetailsModal({
   onPaymentChange,
   onPreorderReleased,
   onAddressSaved,
+  onPhoneSaved,
   related,
   onOpenOrder,
 }: {
@@ -1407,9 +1412,15 @@ function OrderDetailsModal({
   onPaymentChange: (values: { order_status: string; payment_status: string; refund_status?: string | null }) => void;
   onPreorderReleased: () => void;
   onAddressSaved: (address: DeliveryAddress) => void;
+  onPhoneSaved: (phone: string) => void;
 }) {
   const isExpress = order.shipping_method === "express";
   const items = order.order_items ?? [];
+  // The number and address can be corrected only until a shipment exists; the server enforces the same rule.
+  const canEditDelivery =
+    ["pending", "confirmed"].includes(order.order_status) &&
+    ["pending", "failed"].includes(order.shipment_status ?? "") &&
+    !order.awb_number;
   const cleanPhone = (order.customer_phone ?? "").replace(/\D/g, "");
 
   // Why an unpaid order was not paid, read from PayU when the order is opened.
@@ -1571,7 +1582,13 @@ function OrderDetailsModal({
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-gray-900">{order.customer_name ?? "Guest"}</p>
                 <p className="mt-0.5 break-all text-xs text-gray-800">{order.customer_email ?? "—"}</p>
-                <p className="text-xs text-gray-800">{order.customer_phone ?? "—"}</p>
+                <CustomerPhone
+                  key={order.id}
+                  orderId={order.id}
+                  phone={order.customer_phone}
+                  editable={canEditDelivery}
+                  onSaved={onPhoneSaved}
+                />
               </div>
             </div>
             <div className="mt-auto flex items-center gap-2 border-t border-gray-100 pt-3">
@@ -1608,12 +1625,7 @@ function OrderDetailsModal({
               state: order.state ?? "",
               pincode: order.pincode ?? "",
             }}
-            // Only until a shipment exists; the server enforces the same rule.
-            editable={
-              ["pending", "confirmed"].includes(order.order_status) &&
-              ["pending", "failed"].includes(order.shipment_status ?? "") &&
-              !order.awb_number
-            }
+            editable={canEditDelivery}
             saveAction={adminUpdateOrderAddress}
             variant="admin"
             onSaved={onAddressSaved}
