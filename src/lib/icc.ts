@@ -11,8 +11,9 @@ const BASE_URL = "https://api.indiancouriercompany.com/api/custom";
 export function iccConfig() {
   const email = process.env.ICC_EMAIL?.trim();
   const password = process.env.ICC_PASSWORD?.trim();
-  const pickupAddressId = process.env.ICC_PICKUP_ADDRESS_ID?.trim();
-  if (!email || !password || !pickupAddressId) return null;
+  // Optional: their docs list it as required but leave it out of the example. Without it they use the account's pickup address.
+  const pickupAddressId = process.env.ICC_PICKUP_ADDRESS_ID?.trim() || undefined;
+  if (!email || !password) return null;
   return { email, password, pickupAddressId };
 }
 
@@ -37,10 +38,13 @@ async function call(path: string, body?: unknown): Promise<IccReply> {
   if (response.status === 429) throw new IccRateLimitError();
   const json = (await response.json().catch(() => null)) as Record<string, unknown> | null;
   if (!json) throw new Error(`Indian Courier Company returned HTTP ${response.status}.`);
+  // Their docs show {code, message, data}, but the live API answers {success, message, data} on success and
+  // {success: false, error: {code, message}} on failure, so both shapes are read.
+  const failure = json.error && typeof json.error === "object" ? (json.error as Record<string, unknown>) : null;
   return {
-    ok: response.ok,
-    code: String(json.code ?? ""),
-    message: String(json.message ?? "").slice(0, 300),
+    ok: response.ok && json.success !== false && !failure,
+    code: String(json.code ?? failure?.code ?? ""),
+    message: String(json.message ?? failure?.message ?? "").slice(0, 300),
     data: (json.data && typeof json.data === "object" ? json.data : {}) as Record<string, unknown>,
   };
 }
@@ -50,7 +54,7 @@ export const tenDigitPhone = (phone: string | null | undefined) => (phone ?? "")
 // Their labels are printed like iThink's, which drops Devanagari, so only plain characters are sent.
 const plainName = (name: string, fallback: string) => name.replace(/[^\x20-\x7E]/g, "").replace(/\s+/g, " ").trim() || fallback;
 
-export function iccOrderBody(context: BookingContext, box: ShipmentOverrides, pickupAddressId: string) {
+export function iccOrderBody(context: BookingContext, box: ShipmentOverrides, pickupAddressId?: string) {
   const { order, items, reference, shippingCharge } = context;
   const phone = tenDigitPhone(order.customer_phone);
   if (phone.length !== 10) throw new Error("This order has no 10-digit mobile number.");
@@ -70,23 +74,25 @@ export function iccOrderBody(context: BookingContext, box: ShipmentOverrides, pi
     deliveryPhones: [{ phoneNumber: phone, phoneType: "Primary" }],
     physicalWeight: Number(box.weight),
     dimensions: { length: Number(box.length), breadth: Number(box.width), height: Number(box.height) },
+    // Their panel's "Payment" is the sum of the product values and ignores invoice.shippingCharge, so the shipping
+    // the customer paid is added to the first product: the panel then shows what was actually paid (books + shipping).
     products: items.map((item, index) => ({
       productName: plainName(item.product_name, `Book ${index + 1}`),
       quantity: item.quantity,
       sku: item.product_sku || `BOOK-${index + 1}`,
-      orderValue: Number(item.unit_price) * item.quantity,
+      orderValue: Number(item.unit_price) * item.quantity + (index === 0 ? shippingCharge : 0),
       hsn: "4901", // printed books
     })),
     invoice: {
       invoiceDate: new Date(order.created_at).toISOString(),
       invoiceNumber: reference,
-      shippingCharge,
-      hasShippingCharge: shippingCharge > 0,
+      shippingCharge: 0, // already inside the product values above
+      hasShippingCharge: false,
       discount: 0,
     },
     channel: "Custom",
     orderDate: new Date(order.created_at).toISOString(),
-    pickupAddressId,
+    ...(pickupAddressId ? { pickupAddressId } : {}),
   };
 }
 
@@ -107,9 +113,10 @@ export async function createIccShipment(orderId: string, box: ShipmentOverrides)
 
   return bookParcel(orderId, box.items, "icc", async (context) => {
     const reply = await call("/createOrder", iccOrderBody(context, box, config.pickupAddressId));
-    if (reply.code === "ORDER_CREATED") return { awb: "", courier: null, response: reply };
+    if (reply.ok) return { awb: "", courier: null, response: reply };
     // Our numbers are never reused, so this means an earlier try reached them although no answer came back.
-    if (reply.code === "DUPLICATE_ORDER_ID") {
+    // The invoice number is the same value, so either duplicate error means the same thing.
+    if (reply.code === "DUPLICATE_ORDER_ID" || reply.code === "DUPLICATE_INVOICE_NUMBER") {
       return { awb: "", courier: null, response: reply, note: "They already had this order from an earlier try. Check the books and weight in their panel." };
     }
     throw new Error(`Indian Courier Company refused the order: ${reply.message || reply.code || "unknown error"}`);
@@ -156,7 +163,7 @@ export async function trackIcc(reference: string, phone: string | null): Promise
   const query = new URLSearchParams({ orderId: reference, phone: tenDigitPhone(phone) });
   const reply = await call(`/tracking?${query}`);
   if (reply.code === "NOT_FOUND") return null;
-  if (reply.code !== "TRACKING_SUCCESS") throw new Error(reply.message || "Indian Courier Company could not track this parcel.");
+  if (!reply.ok) throw new Error(reply.message || "Indian Courier Company could not track this parcel.");
   return toTracking(reply.data);
 }
 

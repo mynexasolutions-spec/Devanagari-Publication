@@ -56,7 +56,7 @@ export function ShippingDefaultsForm({
           </div>
           {!iccReady && (
             <p className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-xs text-amber-800 ring-1 ring-amber-200">
-              Indian Courier Company is not set up yet: the server needs ICC_EMAIL, ICC_PASSWORD and ICC_PICKUP_ADDRESS_ID.
+              Indian Courier Company is not set up yet: the server needs ICC_EMAIL and ICC_PASSWORD.
             </p>
           )}
         </fieldset>

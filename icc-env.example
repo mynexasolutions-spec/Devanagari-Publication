@@ -1,0 +1,8 @@
+# Indian Courier Company ("Custom API"). Server-side only: never use a NEXT_PUBLIC_ prefix.
+# ICC signs requests with an account login, so prefer a separate Employee Login (Settings > Employee Login in their
+# panel) or credentials issued by their support over the main account password.
+ICC_EMAIL=your_icc_login_email
+ICC_PASSWORD=your_icc_login_password
+# Optional. Their docs list a pickupAddressId as required but the panel does not show it. Leave empty to omit it;
+# if their API then rejects the order, ask their support for the id of your pickup address.
+ICC_PICKUP_ADDRESS_ID=
