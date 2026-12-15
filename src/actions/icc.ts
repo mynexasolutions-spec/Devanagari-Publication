@@ -3,11 +3,77 @@ import { revalidatePath } from 'next/cache'
 import { isAdmin } from '@/lib/require-admin'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { syncIccParcels } from '@/lib/icc-sync'
+import { bookParcel } from '@/lib/parcel-booking'
 import { fetchParcels, fetchPartRefunds, hasUnshipped, withParcels, type ShippableItem } from '@/lib/parcels'
 
 export type IccActionResult = { ok: boolean; message: string }
 
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,64}$/.test(value)
+
+export type BulkMarkResult = {
+  error?: string
+  /** The order number each order carries at Indian Courier: the "Order ID" the bulk file must use. */
+  sent: { id: string; reference: string }[]
+  failed: { id: string; reason: string }[]
+}
+
+/**
+ * Records orders as sent to Indian Courier through their bulk upload. Nothing is sent to them from here: the admin
+ * uploads the file in their panel. Once recorded, the tracking sync finds each order by its number and phone, picks up
+ * the AWB when it is booked, and the order is no longer offered for shipping again.
+ */
+export async function markIccBulkSent(orderIds: string[]): Promise<BulkMarkResult> {
+  const none = { sent: [], failed: [] }
+  try {
+    if (!(await isAdmin())) return { ...none, error: 'Please sign in as an admin.' }
+    if (!Array.isArray(orderIds) || !orderIds.length || orderIds.length > 25 || !orderIds.every(validId)) {
+      return { ...none, error: 'Send between 1 and 25 orders at a time.' }
+    }
+    const admin = createAdminClient()
+    // Checked before anything is recorded: without the columns the parcel could not be saved.
+    const { error: columnError } = await admin.from('shipments').select('provider,provider_ref').limit(1)
+    if (columnError) return { ...none, error: 'One setup step is missing: run shipping-partners-migration.sql in Supabase (SQL Editor).' }
+
+    const at = new Date().toISOString()
+    const sent: BulkMarkResult['sent'] = []
+    const failed: BulkMarkResult['failed'] = []
+    for (const id of orderIds) {
+      let reference = ''
+      try {
+        // Same as Ship Selected: a pre-order that is being sent is released for shipping.
+        const { error: releaseError } = await admin
+          .from('orders')
+          .update({ is_preorder: false })
+          .eq('id', id)
+          .eq('is_preorder', true)
+          .neq('order_status', 'cancelled')
+        if (releaseError) throw new Error(releaseError.message)
+        const result = await bookParcel(id, undefined, 'icc', async (context) => {
+          reference = context.reference
+          return { awb: '', courier: null, response: { source: 'bulk_csv', at } }
+        })
+        if (result.status === 'created') sent.push({ id, reference })
+        else {
+          const reasons: Record<string, string> = {
+            already_created: 'Already sent',
+            cancelled: 'Cancelled',
+            preorder_hold: 'Pre-order, not released',
+            already_processing: 'Being processed right now',
+          }
+          failed.push({ id, reason: ('error' in result && result.error) || reasons[result.status] || 'Not sent' })
+        }
+      } catch (error) {
+        console.error('Recording a bulk Indian Courier order failed', id, error instanceof Error ? error.message : error)
+        failed.push({ id, reason: 'Could not be recorded.' })
+      }
+    }
+    if (sent.length) revalidatePath('/admin/orders')
+    return { sent, failed }
+  } catch (error) {
+    console.error('Recording bulk Indian Courier orders failed', error)
+    return { ...none, error: 'Something went wrong. Please try again.' }
+  }
+}
 
 /** "Check for AWB": asks Indian Courier Company about this order's parcels now. */
 export async function checkIccOrder(orderId: string): Promise<IccActionResult> {

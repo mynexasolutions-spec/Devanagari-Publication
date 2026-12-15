@@ -58,6 +58,7 @@ import { hasUnshipped, orderAwbs, type Parcel, type PartRefund } from "@/lib/par
 import { PreorderHold } from "./PreorderHold";
 import { PartnerStats, orderPartners, type PartnerFilter } from "./PartnerStats";
 import { PartnerBadge } from "./PartnerBadge";
+import { IccBulkCsvButton } from "./IccBulkCsvButton";
 import { PARTNERS, partnerOf } from "@/lib/partners";
 import { TrackShipmentButton } from "./TrackShipmentButton";
 import { DeleteButton } from "./DeleteButton";
@@ -632,6 +633,10 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
               <Download className="mr-2 h-4 w-4" />
               {selectedIds.size > 0 ? `Export selected (${selectedIds.size})` : "Export CSV"}
             </button>
+            <IccBulkCsvButton
+              orders={selectedIds.size > 0 ? orders.filter((o) => selectedIds.has(o.id)) : filteredOrders}
+              selected={selectedIds.size > 0}
+            />
           </div>
         </div>
       </div>
