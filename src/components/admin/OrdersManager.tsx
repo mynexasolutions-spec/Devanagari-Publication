@@ -201,6 +201,27 @@ const PAYMENT_LABELS: Record<string, string> = {
   failed: "Failed / Cancelled",
 };
 
+// Shipping: "unshipped" is what the Create Shipment / Ship Selected buttons act on (books still to send).
+type ShipFilter = "all" | "unshipped" | "shipped" | "failed";
+
+const SHIP_LABELS: Record<ShipFilter, string> = {
+  all: "All Shipping",
+  unshipped: "Not Shipped",
+  shipped: "Already Shipped",
+  failed: "Shipment Failed",
+};
+
+// Delivery city: Indore orders are often sent by hand or by local delivery, everything else goes by courier.
+type CityFilter = "all" | "indore" | "other";
+
+const CITY_LABELS: Record<CityFilter, string> = {
+  all: "All Cities",
+  indore: "Indore",
+  other: "Other Cities",
+};
+
+const isIndore = (order: { city: string | null }) => (order.city ?? "").toLowerCase().includes("indore");
+
 type DateRange = { from: string; to: string };
 
 function inDateRange(createdAt: string, filter: DateFilter, range: DateRange = { from: "", to: "" }): boolean {
@@ -239,6 +260,8 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
   const [bookFilter, setBookFilter] = useState("all");
   const [amountFilter, setAmountFilter] = useState("all");
   const [partnerFilter, setPartnerFilter] = useState<PartnerFilter>("all");
+  const [shipFilter, setShipFilter] = useState<ShipFilter>("all");
+  const [cityFilter, setCityFilter] = useState<CityFilter>("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [pageState, setPageState] = useState({ key: "", page: 1 });
@@ -381,6 +404,16 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
 
         if (partnerFilter !== "all" && !orderPartners(order).includes(partnerFilter)) return false;
 
+        if (shipFilter !== "all") {
+          const closed = order.order_status === "cancelled" || order.order_status === "payment_failed";
+          if (shipFilter === "unshipped" && (closed || !hasUnshipped(order))) return false;
+          if (shipFilter === "shipped" && (closed || hasUnshipped(order))) return false;
+          if (shipFilter === "failed" && order.shipment_status !== "failed") return false;
+        }
+
+        if (cityFilter === "indore" && !isIndore(order)) return false;
+        if (cityFilter === "other" && isIndore(order)) return false;
+
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase().trim();
           const matchOrderNum = order.order_number?.toLowerCase().includes(q);
@@ -423,10 +456,10 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
         }
         return 0;
       });
-  }, [orders, selectedStatusTab, paymentFilter, dateFilter, customRange, bookFilter, amountFilter, partnerFilter, searchQuery, sortBy]);
+  }, [orders, selectedStatusTab, paymentFilter, dateFilter, customRange, bookFilter, amountFilter, partnerFilter, shipFilter, cityFilter, searchQuery, sortBy]);
 
   // Only one page of rows is rendered; thousands at once freeze the browser. Totals, search and export still use every order.
-  const filterKey = [selectedStatusTab, paymentFilter, dateFilter, customRange.from, customRange.to, bookFilter, amountFilter, partnerFilter, searchQuery, sortBy, pageSize].join("|");
+  const filterKey = [selectedStatusTab, paymentFilter, dateFilter, customRange.from, customRange.to, bookFilter, amountFilter, partnerFilter, shipFilter, cityFilter, searchQuery, sortBy, pageSize].join("|");
   const rowsPerPage = pageSize || Math.max(1, filteredOrders.length);
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / rowsPerPage));
   // Changing any filter starts again from page 1.
@@ -517,6 +550,8 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
     dateFilter !== "all" && dateLabel,
     bookFilter !== "all" && bookOptions.find(([key]) => key === bookFilter)?.[1],
     amountFilter !== "all" && `Amount: ₹${Number(amountFilter).toLocaleString("en-IN")}`,
+    shipFilter !== "all" && SHIP_LABELS[shipFilter],
+    cityFilter !== "all" && `City: ${CITY_LABELS[cityFilter]}`,
     searchQuery.trim() && `Search: ${searchQuery.trim()}`,
   ].filter((label): label is string => Boolean(label));
 
@@ -528,6 +563,8 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
     setCustomRange({ from: "", to: "" });
     setBookFilter("all");
     setAmountFilter("all");
+    setShipFilter("all");
+    setCityFilter("all");
   };
 
   const failedRefunds = orders.filter(
@@ -869,6 +906,38 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
                 <option value="cod">COD Orders</option>
                 <option value="pending">Unpaid (Pending)</option>
                 <option value="failed">Failed / Cancelled</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5">
+              <Truck className="h-3.5 w-3.5 text-gray-400" />
+              <select
+                value={shipFilter}
+                onChange={(e) => setShipFilter(e.target.value as ShipFilter)}
+                aria-label="Filter by shipping"
+                className="cursor-pointer bg-transparent text-xs font-medium text-gray-700 focus:outline-none"
+              >
+                {(Object.keys(SHIP_LABELS) as ShipFilter[]).map((id) => (
+                  <option key={id} value={id}>
+                    {SHIP_LABELS[id]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5">
+              <MapPin className="h-3.5 w-3.5 text-gray-400" />
+              <select
+                value={cityFilter}
+                onChange={(e) => setCityFilter(e.target.value as CityFilter)}
+                aria-label="Filter by delivery city"
+                className="cursor-pointer bg-transparent text-xs font-medium text-gray-700 focus:outline-none"
+              >
+                {(Object.keys(CITY_LABELS) as CityFilter[]).map((id) => (
+                  <option key={id} value={id}>
+                    {CITY_LABELS[id]}
+                  </option>
+                ))}
               </select>
             </div>
 
