@@ -38,15 +38,29 @@ export type BulkOrder = Omit<ShippableOrder, "order_items"> & {
   created_at: string;
 };
 
-/** Why an order is left out of the file, or null if it can go. */
-export function bulkBlocker(order: BulkOrder): string | null {
+/** Picks the books that go, e.g. only the one chosen in the book filter. Without it every book still to send goes. */
+export type ItemFilter = (item: ShippableItem) => boolean;
+
+/** Why an order is left out of the file, or null if it can go. With `only`, just those books count as still to send. */
+export function bulkBlocker(order: BulkOrder, only?: ItemFilter): string | null {
   if (order.order_status === "cancelled" || order.order_status === "payment_failed") return "Cancelled or failed";
   if (order.payment_status?.startsWith("refund")) return "Refunded";
   if (order.payment_method !== "cod" && order.payment_status !== "paid") return "Not paid";
   // Same as Ship Selected: an express order is shipped from its own button. A pre-order goes, and is released.
   if (order.shipping_method === "express") return "Express (ship one by one)";
-  if (!hasUnshipped(order)) return "Already shipped";
+  const left = only ? remainingQuantities(order) : null;
+  const toSend = left ? (order.order_items ?? []).some((item) => only!(item) && (left[item.id] ?? 0) > 0) : hasUnshipped(order);
+  if (!toSend) return "Already shipped";
   return null;
+}
+
+/** The copies of each chosen book still to send, for recording the parcel. Undefined means every book still to send. */
+export function bulkSelection(order: BulkOrder, only?: ItemFilter): Record<string, number> | undefined {
+  if (!only) return undefined;
+  const left = remainingQuantities(order);
+  const selection: Record<string, number> = {};
+  for (const item of order.order_items ?? []) if (only(item) && (left[item.id] ?? 0) > 0) selection[item.id] = left[item.id];
+  return selection;
 }
 
 // Their labels are printed like iThink's, which drops Devanagari, so names and books go as plain characters.
@@ -81,7 +95,7 @@ export type BulkResult = {
  */
 export function buildBulkRows(
   orders: BulkOrder[],
-  options: { prefix: string; start: number; box: BulkBox; references?: Map<string, string> },
+  options: { prefix: string; start: number; box: BulkBox; references?: Map<string, string>; only?: ItemFilter },
 ): BulkResult {
   const rows: string[][] = [];
   const skipped = new Map<string, number>();
@@ -90,13 +104,14 @@ export function buildBulkRows(
   let n = options.start;
 
   for (const order of orders) {
-    const reason = bulkBlocker(order);
+    const reason = bulkBlocker(order, options.only);
     if (reason) {
       skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
       continue;
     }
     const left = remainingQuantities(order);
-    const lines = (order.order_items ?? []).map((item) => ({ item, quantity: left[item.id] ?? 0 })).filter((line) => line.quantity > 0);
+    const open = (order.order_items ?? []).map((item) => ({ item, quantity: left[item.id] ?? 0 })).filter((line) => line.quantity > 0);
+    const lines = options.only ? open.filter((line) => options.only!(line.item)) : open;
     if (lines.length > BULK_MAX_BOOKS) truncated++;
     // Shipping and discount were charged once on the order: they go with the first parcel only.
     const first = !order.shipments?.length;
@@ -105,7 +120,8 @@ export function buildBulkRows(
     const booksValue = lines.reduce((sum, line) => sum + Number(line.item.unit_price) * line.quantity, 0);
     const shipping = first ? Number(order.shipping_charge ?? 0) : 0;
     const discount = first ? Number(order.discount_amount ?? 0) : 0;
-    const amount = first ? Number(order.total_amount) : booksValue;
+    // The whole order's total only when this parcel takes every book still to send; otherwise just these books.
+    const amount = first && lines.length === open.length ? Number(order.total_amount) : booksValue + shipping;
 
     const words = plain(order.customer_name, "Customer").split(" ");
     const lastName = words.length > 1 ? words.pop()! : "";

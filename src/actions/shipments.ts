@@ -222,11 +222,23 @@ export async function bulkShipOrder(
   box: Record<string, unknown>,
   choice?: BulkCourier | null,
   partner: ShippingPartner = 'ithink',
+  /** Order item id -> copies for this parcel (the book filter). Left out: every book still to send. */
+  items?: Record<string, number>,
 ): Promise<CreateShipmentResult> {
   try {
     if (!(await isAdmin())) return { error: 'Please sign in as an admin.' }
     if (typeof orderId !== 'string' || !orderId) return { error: 'Order not found.' }
     if (!isPartner(partner)) return { error: 'Choose the shipping partner again.' }
+    if (
+      items !== undefined &&
+      !(
+        typeof items === 'object' &&
+        items !== null &&
+        Object.entries(items).every(([key, n]) => /^[\w-]{1,64}$/.test(key) && Number.isInteger(n) && n >= 1 && n <= 1000)
+      )
+    ) {
+      return { error: 'Choose the books again.' }
+    }
     let courier: { courier: string; serviceType: string } | null = null
     if (choice) {
       const name = String(choice.courier ?? '').trim().toLowerCase()
@@ -240,6 +252,7 @@ export async function bulkShipOrder(
       if (!isParcelNumber(value)) return { error: 'Enter the box size and weight.' }
       dims[key] = value
     }
+    const overrides = items ? { ...dims, items } : dims
 
     const admin = createAdminClient()
     const { data: order, error } = await admin
@@ -266,9 +279,9 @@ export async function bulkShipOrder(
     }
 
     if (partner === 'icc') {
-      return shipmentResult(await createIccShipment(orderId, dims), 'icc')
+      return shipmentResult(await createIccShipment(orderId, overrides), 'icc')
     }
-    let result = await createIthinkShipment(orderId, courier ? { ...dims, ...courier } : dims)
+    let result = await createIthinkShipment(orderId, courier ? { ...overrides, ...courier } : overrides)
     let note: string | undefined
     // The chosen courier does not reach every pincode. Nothing was booked (no AWB in the message),
     // so trying again with iThink's own choice cannot send the parcel twice.
@@ -279,7 +292,7 @@ export async function bulkShipOrder(
       !result.error.startsWith('Courier booked AWB') &&
       /servic|pincode|not available/i.test(result.error)
     ) {
-      result = await createIthinkShipment(orderId, dims)
+      result = await createIthinkShipment(orderId, overrides)
       note = `${courier.courier} does not deliver here, so iThink chose the courier`
     }
     // No revalidatePath here: it re-renders the whole orders table after every single order of a run.

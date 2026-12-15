@@ -22,11 +22,14 @@ export type BulkMarkResult = {
  * uploads the file in their panel. Once recorded, the tracking sync finds each order by its number and phone, picks up
  * the AWB when it is booked, and the order is no longer offered for shipping again.
  */
-export async function markIccBulkSent(orderIds: string[]): Promise<BulkMarkResult> {
+export async function markIccBulkSent(entries: { id: string; items?: Record<string, number> }[]): Promise<BulkMarkResult> {
   const none = { sent: [], failed: [] }
   try {
     if (!(await isAdmin())) return { ...none, error: 'Please sign in as an admin.' }
-    if (!Array.isArray(orderIds) || !orderIds.length || orderIds.length > 25 || !orderIds.every(validId)) {
+    const validItems = (items: unknown) =>
+      items === undefined ||
+      (typeof items === 'object' && items !== null && Object.entries(items).every(([key, n]) => validId(key) && Number.isInteger(n) && n >= 1 && n <= 1000))
+    if (!Array.isArray(entries) || !entries.length || entries.length > 25 || !entries.every((entry) => entry && validId(entry.id) && validItems(entry.items))) {
       return { ...none, error: 'Send between 1 and 25 orders at a time.' }
     }
     const admin = createAdminClient()
@@ -37,7 +40,7 @@ export async function markIccBulkSent(orderIds: string[]): Promise<BulkMarkResul
     const at = new Date().toISOString()
     const sent: BulkMarkResult['sent'] = []
     const failed: BulkMarkResult['failed'] = []
-    for (const id of orderIds) {
+    for (const { id, items } of entries) {
       let reference = ''
       try {
         // Same as Ship Selected: a pre-order that is being sent is released for shipping.
@@ -48,7 +51,8 @@ export async function markIccBulkSent(orderIds: string[]): Promise<BulkMarkResul
           .eq('is_preorder', true)
           .neq('order_status', 'cancelled')
         if (releaseError) throw new Error(releaseError.message)
-        const result = await bookParcel(id, undefined, 'icc', async (context) => {
+        // `items` is set when only some books of the order go (the book filter); otherwise every book still to send.
+        const result = await bookParcel(id, items, 'icc', async (context) => {
           reference = context.reference
           return { awb: '', courier: null, response: { source: 'bulk_csv', at } }
         })

@@ -7,7 +7,8 @@ import { AlertCircle, CheckCircle2, Loader2, Truck, X } from "lucide-react";
 import { bulkShipOrder, checkRatesAction, type BulkCourier } from "@/actions/shipments";
 import type { CourierRate } from "@/lib/ithink";
 import { PARTNER_IDS, PARTNERS, type ShippingPartner } from "@/lib/partners";
-import { hasUnshipped } from "@/lib/parcels";
+import { remainingQuantities } from "@/lib/parcels";
+import { bulkSelection, type ItemFilter } from "@/lib/icc-bulk-csv";
 import { PRESETS } from "./CreateShipmentButton";
 import { btnPrimary, btnSecondary } from "./ui";
 import type { Order } from "./OrdersManager";
@@ -19,19 +20,33 @@ type Box = { length: string; width: string; height: string; weight: string };
 type Outcome = { id: string; orderNumber: string; ok: boolean; text: string };
 
 /** Why an order is left out of a "Ship Selected" run, or null if it can go. The server checks again. */
-function blocker(order: Order, partner: ShippingPartner): string | null {
+function blocker(order: Order, partner: ShippingPartner, only?: ItemFilter): string | null {
   if (partner === "icc" && order.payment_method === "cod") return "Cash on Delivery (ship with iThink)";
   if (order.order_status === "cancelled" || order.order_status === "payment_failed") return "Cancelled or failed";
   if (order.payment_status?.startsWith("refund")) return "Refunded";
   if (order.payment_method !== "cod" && order.payment_status !== "paid") return "Not paid";
   if (order.shipping_method === "express") return "Express (ship one by one)";
   if (order.shipment_status === "processing") return "Shipment in progress";
-  if (!hasUnshipped(order)) return "Already shipped";
+  // With a book chosen in the filter, only that book counts as still to send.
+  const left = remainingQuantities(order);
+  const toSend = (order.order_items ?? []).some((item) => (!only || only(item)) && (left[item.id] ?? 0) > 0);
+  if (!toSend) return "Already shipped";
   return null;
 }
 
 /** Creates a shipment for each selected order, one after another, and reports how each went. */
-export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipped: (ids: string[]) => void }) {
+export function BulkShipButton({
+  orders,
+  onShipped,
+  only,
+  bookTitle,
+}: {
+  orders: Order[];
+  onShipped: (ids: string[]) => void;
+  /** The book chosen in the filter: only its copies are shipped. Without it every book still to send goes. */
+  only?: ItemFilter;
+  bookTitle?: string;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const defaults = useContext(ShippingDefaultsContext);
@@ -84,10 +99,10 @@ export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipp
     ? { courier: picked.courier.toLowerCase(), serviceType: picked.serviceType ?? "", fallback }
     : null;
 
-  const ready = orders.filter((order) => !blocker(order, partner));
+  const ready = orders.filter((order) => !blocker(order, partner, only));
   const skipped = new Map<string, number>();
   for (const order of orders) {
-    const reason = blocker(order, partner);
+    const reason = blocker(order, partner, only);
     if (reason) skipped.set(reason, (skipped.get(reason) ?? 0) + 1);
   }
   const preorders = ready.filter((order) => order.is_preorder).length;
@@ -103,7 +118,7 @@ export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipp
 
   const start = async () => {
     // Fixed at the start, so a page refresh in between cannot change the list.
-    const list = ready.map((order) => ({ id: order.id, orderNumber: order.order_number }));
+    const list = ready.map((order) => ({ id: order.id, orderNumber: order.order_number, items: bulkSelection(order, only) }));
     stopRef.current = false;
     setStopping(false);
     setRunning(true);
@@ -114,7 +129,7 @@ export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipp
       if (stopRef.current) break;
       let outcome: Outcome;
       try {
-        const result = await bulkShipOrder(order.id, box, viaIcc ? null : choice, partner);
+        const result = await bulkShipOrder(order.id, box, viaIcc ? null : choice, partner, order.items);
         // Past their request limit every further order would fail too.
         if (viaIcc && "error" in result && result.error.includes("50 requests")) stopRef.current = true;
         outcome = "error" in result
@@ -180,7 +195,11 @@ export function BulkShipButton({ orders, onShipped }: { orders: Order[]; onShipp
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-base font-semibold text-gray-900">Ship {ready.length} orders through {PARTNERS[partner].short}</h3>
-                <p className="mt-1 text-xs text-gray-500">Each order goes as one parcel with every book still to send.</p>
+                <p className="mt-1 text-xs text-gray-500">
+                  {only
+                    ? `Each order goes as one parcel with only the copies of ${bookTitle ?? "the chosen book"} still to send. Its other books stay to be sent later.`
+                    : "Each order goes as one parcel with every book still to send."}
+                </p>
               </div>
               <button type="button" onClick={close} disabled={running} aria-label="Close" className="rounded p-1 text-gray-400 hover:bg-gray-100 disabled:opacity-40">
                 <X className="h-5 w-5" />

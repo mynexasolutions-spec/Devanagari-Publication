@@ -54,7 +54,7 @@ import { CustomerPhone } from "./CustomerPhone";
 import { CopyButton, CustomerHistory, UnpaidActions, customerOrders, isUnpaidOnline } from "./OrderExtras";
 import DeliveryAddressCard from "@/components/account/DeliveryAddressCard";
 import { adminUpdateOrderAddress, type DeliveryAddress } from "@/actions/orders";
-import { hasUnshipped, orderAwbs, type Parcel, type PartRefund } from "@/lib/parcels";
+import { hasUnshipped, orderAwbs, remainingQuantities, type Parcel, type PartRefund } from "@/lib/parcels";
 import { PreorderHold } from "./PreorderHold";
 import { PartnerStats, orderPartners, type PartnerFilter } from "./PartnerStats";
 import { PartnerBadge } from "./PartnerBadge";
@@ -407,8 +407,12 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
 
         if (shipFilter !== "all") {
           const closed = order.order_status === "cancelled" || order.order_status === "payment_failed";
-          if (shipFilter === "unshipped" && (closed || !hasUnshipped(order))) return false;
-          if (shipFilter === "shipped" && (closed || hasUnshipped(order))) return false;
+          // With a book chosen only that book counts: the order's other books may well still be to send.
+          const left = remainingQuantities(order);
+          const toSend =
+            bookFilter === "all" ? hasUnshipped(order) : (order.order_items ?? []).some((i) => bookKey(i) === bookFilter && (left[i.id] ?? 0) > 0);
+          if (shipFilter === "unshipped" && (closed || !toSend)) return false;
+          if (shipFilter === "shipped" && (closed || toSend)) return false;
           if (shipFilter === "failed" && order.shipment_status !== "failed") return false;
         }
 
@@ -458,6 +462,12 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
         return 0;
       });
   }, [orders, selectedStatusTab, paymentFilter, dateFilter, customRange, bookFilter, amountFilter, partnerFilter, shipFilter, cityFilter, searchQuery, sortBy]);
+
+  // The books that go into the Indian Courier file: only the chosen one when a book filter is on.
+  const bulkOnly = useMemo(
+    () => (bookFilter === "all" ? undefined : (item: { book_id?: string | null; product_name: string }) => (item.book_id ?? item.product_name) === bookFilter),
+    [bookFilter],
+  );
 
   // Only one page of rows is rendered; thousands at once freeze the browser. Totals, search and export still use every order.
   const filterKey = [selectedStatusTab, paymentFilter, dateFilter, customRange.from, customRange.to, bookFilter, amountFilter, partnerFilter, shipFilter, cityFilter, searchQuery, sortBy, pageSize].join("|");
@@ -636,6 +646,8 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
             <IccBulkCsvButton
               orders={selectedIds.size > 0 ? orders.filter((o) => selectedIds.has(o.id)) : filteredOrders}
               selected={selectedIds.size > 0}
+              only={bulkOnly}
+              bookTitle={bookOptions.find(([key]) => key === bookFilter)?.[1]}
             />
           </div>
         </div>
@@ -985,6 +997,8 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
           <div className="ml-auto">
             <BulkShipButton
               orders={orders.filter((o) => selectedIds.has(o.id))}
+              only={bulkOnly}
+              bookTitle={bookOptions.find(([key]) => key === bookFilter)?.[1]}
               onShipped={(ids) =>
                 setSelectedIds((prev) => {
                   const next = new Set(prev);

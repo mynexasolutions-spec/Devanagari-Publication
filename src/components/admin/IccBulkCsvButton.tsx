@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Download, Loader2, X } from "lucide-react";
 import { markIccBulkSent } from "@/actions/icc";
 import { downloadCsv } from "@/lib/csv";
-import { BULK_HEADERS, BULK_MAX_BOOKS, bulkBlocker, buildBulkRows, shipmentId, type BulkBox, type BulkOrder } from "@/lib/icc-bulk-csv";
+import { BULK_HEADERS, BULK_MAX_BOOKS, bulkBlocker, bulkSelection, buildBulkRows, shipmentId, type BulkBox, type BulkOrder, type ItemFilter } from "@/lib/icc-bulk-csv";
 import { ShippingDefaultsContext } from "./ShippingDefaultsContext";
 import { btnPrimary, btnSecondary } from "./ui";
 
@@ -31,7 +31,7 @@ const write = (key: string, value: string) => {
 };
 
 /** Downloads the given orders as Bulk_Booking.csv, in the layout of Indian Courier's bulk upload. */
-export function IccBulkCsvButton({ orders, selected }: { orders: BulkOrder[]; selected: boolean }) {
+export function IccBulkCsvButton({ orders, selected, only, bookTitle }: { orders: BulkOrder[]; selected: boolean; only?: ItemFilter; bookTitle?: string }) {
   const defaults = useContext(ShippingDefaultsContext);
   const [open, setOpen] = useState(false);
   const [prefix, setPrefix] = useState(DEFAULT_PREFIX);
@@ -43,15 +43,15 @@ export function IccBulkCsvButton({ orders, selected }: { orders: BulkOrder[]; se
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<{ written: number; error?: string; failed: { order: string; reason: string }[] } | null>(null);
 
-  const ready = useMemo(() => orders.filter((order) => !bulkBlocker(order)), [orders]);
+  const ready = useMemo(() => orders.filter((order) => !bulkBlocker(order, only)), [orders, only]);
   const skipped = useMemo(() => {
     const reasons = new Map<string, number>();
     for (const order of orders) {
-      const reason = bulkBlocker(order);
+      const reason = bulkBlocker(order, only);
       if (reason) reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
     }
     return reasons;
-  }, [orders]);
+  }, [orders, only]);
   const longOrders = ready.filter((order) => (order.order_items ?? []).length > BULK_MAX_BOOKS).length;
   const codOrders = ready.filter((order) => order.payment_method === "cod").length;
   const preorders = ready.filter((order) => (order as { is_preorder?: boolean | null }).is_preorder).length;
@@ -90,7 +90,7 @@ export function IccBulkCsvButton({ orders, selected }: { orders: BulkOrder[]; se
         references = new Map();
         const names = new Map(ready.map((order) => [order.id, order.order_number]));
         for (let i = 0; i < ready.length && !error; i += 20) {
-          const result = await markIccBulkSent(ready.slice(i, i + 20).map((order) => order.id));
+          const result = await markIccBulkSent(ready.slice(i, i + 20).map((order) => ({ id: order.id, items: bulkSelection(order, only) })));
           error = result.error;
           for (const item of result.sent) references.set(item.id, item.reference);
           for (const item of result.failed) failed.push({ order: names.get(item.id) ?? item.id, reason: item.reason });
@@ -99,7 +99,7 @@ export function IccBulkCsvButton({ orders, selected }: { orders: BulkOrder[]; se
         listed = ready.filter((order) => references!.has(order.id));
       }
 
-      const result = buildBulkRows(listed, { prefix, start: startNumber, box, references });
+      const result = buildBulkRows(listed, { prefix, start: startNumber, box, references, only });
       if (result.rows.length) {
         // Their upload reads the first line as the column names, so no byte-order mark is written.
         downloadCsv("Bulk_Booking.csv", BULK_HEADERS, result.rows, { bom: false });
@@ -197,6 +197,12 @@ export function IccBulkCsvButton({ orders, selected }: { orders: BulkOrder[]; se
               <span className="font-semibold">{ready.length}</span> of {orders.length} orders go into the file.
             </p>
 
+            {only && (
+              <p className="mt-3 rounded-md border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800">
+                Only the copies of {bookTitle ?? "the chosen book"} still to send go into the file. The other books of these orders stay to be sent later,
+                as a separate parcel with its own order number.
+              </p>
+            )}
             {skipped.size > 0 && (
               <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
                 <p className="font-semibold">Left out ({orders.length - ready.length}):</p>
