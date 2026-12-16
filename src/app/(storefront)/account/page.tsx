@@ -30,7 +30,7 @@ import { formatShipDate, getSiteSettings, SITE_DEFAULTS } from "@/lib/site-setti
 import TrackShipmentInline from "@/components/TrackShipmentInline";
 import { PARTNERS, partnerOf } from "@/lib/partners";
 import CustomerParcels from "@/components/account/CustomerParcels";
-import { liveRefunds, orderAwbs, remainingQuantities, type Parcel } from "@/lib/parcels";
+import { type Cancellation, liveRefunds, orderAwbs, remainingQuantities, type Parcel } from "@/lib/parcels";
 import DeliveryAddressCard from "@/components/account/DeliveryAddressCard";
 import { getAccountOrders } from "@/actions/orders";
 import { customerLogout, getCustomerSession } from "@/actions/customer-auth";
@@ -100,6 +100,7 @@ interface AccountOrder {
     paymentId: string | null;
     refundStatus: string | null;
     bookRefunds: { amount: number; books: string; done: boolean }[];
+    cancelledBooks: { amount: number; books: string }[];
   };
   shipment: {
     status: string;
@@ -208,6 +209,10 @@ async function fetchAccountOrders(email: string, standardDeliveryDays: string): 
           books: refund.items.map((line) => `${line.name} × ${line.quantity}`).join(", "),
           done: refund.status === "completed",
         })),
+        cancelledBooks: ((order.cancellations ?? []) as Cancellation[]).map((cancellation) => ({
+          amount: Number(cancellation.amount),
+          books: cancellation.items.map((line) => `${line.name} × ${line.quantity}`).join(", "),
+        })),
       },
       shipment: {
         status: (order.shipment_status as string | null) ?? "pending",
@@ -216,7 +221,7 @@ async function fetchAccountOrders(email: string, standardDeliveryDays: string): 
         parcels: order.shipments,
         waiting: (() => {
           if (!order.shipments.length || order.order_status === "cancelled") return [];
-          const left = remainingQuantities({ awb_number: order.awb_number as string | null, shipments: order.shipments, part_refunds: order.part_refunds, order_items: rawItems });
+          const left = remainingQuantities({ awb_number: order.awb_number as string | null, shipments: order.shipments, part_refunds: order.part_refunds, cancellations: order.cancellations, order_items: rawItems });
           return rawItems.filter((item) => left[item.id] > 0).map((item) => ({ name: item.product_name, quantity: left[item.id] }));
         })(),
       },
@@ -1969,6 +1974,12 @@ function AccountPageContent() {
                 {selectedOrder.payment.bookRefunds.map((refund, index) => (
                   <p key={index} className="font-semibold text-emerald-700">
                     ₹{refund.amount.toLocaleString("en-IN")} {refund.done ? "refunded" : "refund started"} for {refund.books}
+                  </p>
+                ))}
+                {selectedOrder.payment.cancelledBooks.map((cancelled, index) => (
+                  <p key={index} className="font-semibold text-rose-700">
+                    Cancelled: {cancelled.books}
+                    {selectedOrder.payment.method === "cod" ? ` (₹${cancelled.amount.toLocaleString("en-IN")} less to pay)` : ""}
                   </p>
                 ))}
                 {selectedOrder.payment.refundStatus === "failed" && selectedOrder.orderStatus === "cancelled" && (

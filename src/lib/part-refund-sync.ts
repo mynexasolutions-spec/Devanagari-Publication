@@ -1,5 +1,5 @@
 // Server only: keeps orders and their book-wise refunds in step with PayU.
-import { fetchParcels, fetchPartRefunds, hasUnshipped, withParcels, type ShippableItem } from "@/lib/parcels";
+import { fetchCancellations, fetchParcels, fetchPartRefunds, hasUnshipped, withParcels, type ShippableItem } from "@/lib/parcels";
 import { matchRefunds, refundsEverything } from "@/lib/part-refunds";
 import { getPayuRefunds } from "@/lib/payu";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -31,6 +31,7 @@ export async function loadRefundableOrder(orderId: string) {
     [data as unknown as RefundableOrder],
     await fetchParcels(admin, [orderId]),
     await fetchPartRefunds(admin, [orderId]),
+    await fetchCancellations(admin, [orderId]),
   );
   return order;
 }

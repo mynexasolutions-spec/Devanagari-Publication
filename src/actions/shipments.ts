@@ -2,7 +2,7 @@
 import { revalidatePath } from 'next/cache'
 import { createIthinkShipment, trackIthinkShipment, getIthinkRates, fetchIthinkStatuses, isCancelledStatus, type ShipmentTracking, type CourierRate } from '@/lib/ithink'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { fetchParcels, fetchPartRefunds, parcelCodAmount, resolveSelection, selectionValue, withParcels, type ShippableItem } from '@/lib/parcels'
+import { fetchCancellations, fetchParcels, fetchPartRefunds, parcelCodAmount, resolveSelection, selectionValue, withParcels, type ShippableItem } from '@/lib/parcels'
 import { isAdmin } from '@/lib/require-admin'
 import { isParcelNumber } from '@/lib/shipping-defaults'
 import { syncOrderStatusesFromIthink } from '@/lib/ithink-sync'
@@ -53,7 +53,7 @@ export async function checkRatesAction(orderId: string, formData: FormData): Pro
     }
 
     const items = (order.order_items ?? []) as ShippableItem[]
-    const [withSent] = withParcels([{ id: orderId, awb_number: order.awb_number as string | null, order_items: items }], await fetchParcels(admin, [orderId]), await fetchPartRefunds(admin, [orderId]))
+    const [withSent] = withParcels([{ id: orderId, awb_number: order.awb_number as string | null, order_items: items }], await fetchParcels(admin, [orderId]), await fetchPartRefunds(admin, [orderId]), await fetchCancellations(admin, [orderId]))
     const selection = resolveSelection(withSent, chosenItems(formData))
     const parcelValue = order.payment_method === 'cod'
       ? parcelCodAmount(withSent, Number(order.total_amount ?? 0), selection)

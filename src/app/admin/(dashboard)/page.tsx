@@ -23,7 +23,7 @@ import { btnPrimary, btnSecondary, card, tableTd, tableTh } from "@/components/a
 import { SalesChart, type SalesDay } from "@/components/admin/DashboardCharts";
 import { paymentBucket } from "@/lib/order-payment";
 import { fetchAllRows } from "@/lib/fetch-all";
-import { fetchPartRefunds } from "@/lib/parcels";
+import { fetchPartRefunds, codReduction, fetchCancellations, type Cancellation } from "@/lib/parcels";
 
 const SECONDARY_STATS = [
   { label: "Categories", table: "categories", icon: Folder, href: "/admin/categories", tone: "bg-emerald-100 text-emerald-700" },
@@ -79,7 +79,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
   const rangeDays = RANGES.includes(Number(range)) ? Number(range) : 7;
   const supabase = await createClient();
 
-  const [orders, unreadInquiriesRes, booksRes, outOfStockRes, secondaryCounts, items, refunds] = await Promise.all([
+  const [orders, unreadInquiriesRes, booksRes, outOfStockRes, secondaryCounts, items, refunds, cancellations] = await Promise.all([
     fetchAllRows((from, to) =>
       supabase
         .from("orders")
@@ -102,6 +102,10 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
       console.error(error);
       return [];
     }),
+    fetchCancellations(supabase).catch((error) => {
+      console.error(error);
+      return [];
+    }),
   ]);
 
   const books = booksRes.data ?? [];
@@ -120,17 +124,19 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  // Money kept: what was paid, less any book-wise refunds.
+  // Money kept: what was paid, less any book-wise refunds and COD books cancelled.
   const refunded = new Map<string, number>();
   for (const refund of refunds) {
     if (refund.status !== "failed") refunded.set(refund.order_id, (refunded.get(refund.order_id) ?? 0) + Number(refund.amount));
   }
-  const net = (o: { id: string; total_amount: number | string | null }) => (Number(o.total_amount) || 0) - (refunded.get(o.id) ?? 0);
+  const cancelled = new Map<string, Cancellation[]>();
+  for (const row of cancellations) cancelled.set(row.order_id, [...(cancelled.get(row.order_id) ?? []), row]);
+  const net = (o: { id: string; total_amount: number | string | null; payment_method: string | null }) => (Number(o.total_amount) || 0) - (refunded.get(o.id) ?? 0) - codReduction({ payment_method: o.payment_method, cancellations: cancelled.get(o.id) });
   // Revenue is money actually received; unpaid orders are totalled separately.
   const paidOrders = orders.filter((o) => paymentBucket(o) === "paid");
   const pendingPayments = orders.filter((o) => paymentBucket(o) === "pending");
   const totalRevenue = paidOrders.reduce((sum, o) => sum + net(o), 0);
-  const pendingAmount = pendingPayments.reduce((sum, o) => sum + Number(o.total_amount), 0);
+  const pendingAmount = pendingPayments.reduce((sum, o) => sum + Number(o.total_amount) - codReduction({ payment_method: o.payment_method, cancellations: cancelled.get(o.id) }), 0);
   const monthRevenue = paidOrders
     .filter((o) => new Date(o.created_at) >= startOfMonth)
     .reduce((sum, o) => sum + net(o), 0);

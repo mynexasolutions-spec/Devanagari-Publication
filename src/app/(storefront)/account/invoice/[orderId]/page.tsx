@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getInvoiceOrder } from "@/actions/orders";
 import { SITE_DEFAULTS, type SiteSettings } from "@/lib/site-settings";
 import InvoiceActions from "./InvoiceActions";
+import { cancelledCopies, codReduction } from "@/lib/parcels";
 
 interface Props {
   params: Promise<{ orderId: string }>;
@@ -29,7 +30,9 @@ export default async function InvoicePage({ params }: Props) {
   const discount = Number(order.discount_amount ?? 0);
   const shipping = Number(order.shipping_charge ?? 0);
   const codFee = Number(order.cod_fee ?? 0);
-  const total = Number(order.total_amount ?? 0);
+  // A COD order does not collect the books cancelled from it; money paid online stays on the invoice.
+  const cancelled = codReduction({ payment_method: order.payment_method, cancellations: order.cancellations });
+  const total = Number(order.total_amount ?? 0) - cancelled;
   const orderDate = new Date(order.created_at as string).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 
   return (
@@ -95,7 +98,14 @@ export default async function InvoicePage({ params }: Props) {
               <tbody className="divide-y divide-gray-50">
                 {items.map((item) => (
                   <tr key={item.id}>
-                    <td className="py-3 text-gray-900 font-medium">{item.product_name}</td>
+                    <td className="py-3 text-gray-900 font-medium">
+                      {item.product_name}
+                      {cancelledCopies({ awb_number: null, cancellations: order.cancellations }, item.id) > 0 && (
+                        <span className="block text-xs font-normal text-rose-600">
+                          {cancelledCopies({ awb_number: null, cancellations: order.cancellations }, item.id)} cancelled
+                        </span>
+                      )}
+                    </td>
                     <td className="py-3 text-center text-gray-600">{item.quantity}</td>
                     <td className="py-3 text-right text-gray-600">{money(item.unit_price)}</td>
                     <td className="py-3 text-right font-semibold text-gray-900">{money(item.quantity * item.unit_price)}</td>
@@ -115,6 +125,7 @@ export default async function InvoicePage({ params }: Props) {
               {discount > 0 && <div className="flex justify-between text-emerald-600"><span>Discount{order.coupon_code ? ` (${order.coupon_code})` : ""}</span><span>-{money(discount)}</span></div>}
               <div className="flex justify-between text-gray-600"><span>Shipping</span><span>{shipping > 0 ? money(shipping) : "Free"}</span></div>
               {codFee > 0 && <div className="flex justify-between text-gray-600"><span>COD Handling Fee</span><span>{money(codFee)}</span></div>}
+              {cancelled > 0 && <div className="flex justify-between text-rose-600"><span>Cancelled books</span><span>-{money(cancelled)}</span></div>}
               <div className="flex justify-between text-base font-extrabold text-gray-900 pt-2 border-t border-gray-100"><span>Total</span><span>{money(total)}</span></div>
             </div>
           </div>

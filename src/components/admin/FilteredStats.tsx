@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import { paymentBucket } from "@/lib/order-payment";
-import { refundedCopies } from "@/lib/parcels";
+import { codReduction, droppedCopies } from "@/lib/parcels";
 import { refundedTotal } from "@/lib/part-refunds";
 import { bookKey } from "./BookWiseOrders";
 import { card } from "./ui";
@@ -43,13 +43,13 @@ export function FilteredStats({
     let bookAmount = 0;
     for (const item of order.order_items ?? []) {
       if (oneBook && bookKey(item) !== bookFilter) continue;
-      const quantity = (item.quantity || 1) - refundedCopies(order, item.id);
+      const quantity = (item.quantity || 1) - droppedCopies(order, item.id);
       bookAmount += quantity * (Number(item.unit_price) || 0);
       if (confirmed) copies += quantity;
       else unpaidCopies += quantity;
     }
     // With a book selected, other books in the same order must not be added to its amount.
-    const amount = oneBook ? bookAmount : (Number(order.total_amount) || 0) - refundedTotal(order);
+    const amount = oneBook ? bookAmount : (Number(order.total_amount) || 0) - refundedTotal(order) - codReduction(order);
     if (bucket === "paid") {
       paidAmount += amount;
       paidCount += 1;

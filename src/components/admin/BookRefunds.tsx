@@ -57,9 +57,9 @@ export function BookRefunds({ order }: { order: Order }) {
   };
 
   return (
-    <div className="space-y-2 border-t border-gray-100 pt-3">
+    <div className="contents">
       {refunds.map((refund) => (
-        <div key={refund.id} className="space-y-1 rounded-md border border-gray-200 p-2 text-xs">
+        <div key={refund.id} className="order-1 w-full space-y-1 rounded-md border border-gray-200 p-2 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-gray-900">{money(refund.amount)}</span>
             <span className={`rounded px-1.5 py-0.5 font-medium ${STATUS[refund.status].cls}`}>{STATUS[refund.status].label}</span>
@@ -77,21 +77,21 @@ export function BookRefunds({ order }: { order: Order }) {
             setOpen(true);
           }}
           disabled={isPending}
-          className={btnSecondary + " w-full justify-center text-xs"}
+          className={btnSecondary + " order-2 flex-1 text-xs"}
         >
           <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
           Refund a Book
         </button>
       )}
       {unfinished && (
-        <button type="button" onClick={() => run(() => checkBookRefunds(order.id))} disabled={isPending} className={btnSecondary + " w-full justify-center text-xs"}>
+        <button type="button" onClick={() => run(() => checkBookRefunds(order.id))} disabled={isPending} className={btnSecondary + " order-2 flex-1 text-xs"}>
           {isPending ? "Checking..." : "Check Status"}
         </button>
       )}
       {result && (
         <p
           role="status"
-          className={`rounded-md border p-2.5 text-xs ${result.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}
+          className={`order-3 w-full rounded-md border p-2.5 text-xs ${result.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}
         >
           {result.message}
         </p>

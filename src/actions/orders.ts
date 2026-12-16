@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
 import { syncRefundStatuses } from '@/lib/refund-sync'
 import { syncOrderStatusesFromIthink } from '@/lib/ithink-sync'
-import { fetchParcels, fetchPartRefunds, withParcels } from '@/lib/parcels'
+import { fetchCancellations, fetchParcels, fetchPartRefunds, withParcels } from '@/lib/parcels'
 import { syncIccParcels } from '@/lib/icc-sync'
 import { syncPartRefunds } from '@/lib/part-refund-sync'
 import { isAdmin } from '@/lib/require-admin'
@@ -103,7 +103,11 @@ export async function getAccountOrders() {
   })
   // PayU references stay on the server.
   const shown = refunds.map((refund) => ({ ...refund, token: '', request_id: null }))
-  return withParcels(mine as ((typeof mine)[number] & { id: string })[], parcels, shown)
+  const cancellations = await fetchCancellations(admin, orderIds).catch((cancelError) => {
+    console.error(cancelError)
+    return []
+  })
+  return withParcels(mine as ((typeof mine)[number] & { id: string })[], parcels, shown, cancellations)
 }
 
 export type DeliveryAddress = { address: string; landmark: string; city: string; state: string; pincode: string }
@@ -250,9 +254,17 @@ export async function getInvoiceOrder(orderId: string) {
     .maybeSingle()
   if (!data) return null
   // Customers may only open their own invoices; admins can open any.
-  if ((data.customer_email ?? '').toLowerCase() === sessionEmail && (await phoneMatcher(auth.user!))(data)) return data
-  const { data: profile } = await admin.from('profiles').select('role').eq('id', auth.user!.id).maybeSingle()
-  return profile?.role === 'admin' ? data : null
+  let allowed = (data.customer_email ?? '').toLowerCase() === sessionEmail && (await phoneMatcher(auth.user!))(data)
+  if (!allowed) {
+    const { data: profile } = await admin.from('profiles').select('role').eq('id', auth.user!.id).maybeSingle()
+    allowed = profile?.role === 'admin'
+  }
+  if (!allowed) return null
+  const cancellations = await fetchCancellations(admin, [orderId]).catch((cancelError) => {
+    console.error(cancelError)
+    return []
+  })
+  return { ...data, cancellations }
 }
 
 export async function deleteOrder(id: string): Promise<ActionResult> {

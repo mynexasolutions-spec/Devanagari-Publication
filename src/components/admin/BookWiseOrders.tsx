@@ -4,7 +4,7 @@ import { sized } from "@/lib/imagekit";
 import { BookOpen, Download } from "lucide-react";
 import { downloadCsv } from "@/lib/csv";
 import { paymentBucket } from "@/lib/order-payment";
-import { refundedCopies } from "@/lib/parcels";
+import { droppedCopies } from "@/lib/parcels";
 import { btnSecondary, card, tableTd, tableTh } from "./ui";
 import type { Order, OrderItem } from "./OrdersManager";
 
@@ -39,7 +39,7 @@ function summariseByBook(orders: Order[]): BookRow[] {
         row = { key, title: item.product_name, image: item.books?.image_url ?? null, orders: 0, copies: 0, toSend: 0, sent: 0, unpaidCopies: 0, value: 0 };
         rows.set(key, row);
       }
-      const quantity = (item.quantity || 1) - refundedCopies(order, item.id);
+      const quantity = (item.quantity || 1) - droppedCopies(order, item.id);
       if (quantity <= 0) continue;
       if (!confirmed) {
         row.unpaidCopies += quantity;

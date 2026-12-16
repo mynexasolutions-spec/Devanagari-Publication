@@ -2,7 +2,7 @@
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchIthinkStatuses, isCancelledStatus } from '@/lib/ithink'
-import { fetchParcels, fetchPartRefunds, hasUnshipped, withParcels, type Parcel, type ShippableItem } from '@/lib/parcels'
+import { fetchParcels, fetchCancellations, fetchPartRefunds, hasUnshipped, withParcels, type Parcel, type ShippableItem } from '@/lib/parcels'
 import { isAdmin } from '@/lib/require-admin'
 import { partnerOf } from '@/lib/partners'
 
@@ -139,6 +139,7 @@ export async function clearCancelledShipments(orderIds: unknown): Promise<ClearC
       items.push(...((data ?? []) as (ShippableItem & { order_id: string })[]))
     }
     const refunds = await fetchPartRefunds(admin, openIds)
+    const cancellations = await fetchCancellations(admin, openIds)
 
     const cleared: string[] = []
     const skipped: { orderNumber: string; reason: string }[] = []
@@ -181,6 +182,7 @@ export async function clearCancelledShipments(orderIds: unknown): Promise<ClearC
           [{ id: order.id, awb_number: left[0].awb_number, order_items: items.filter((i) => i.order_id === order.id) }],
           left,
           refunds.filter((r) => r.order_id === order.id),
+          cancellations.filter((c) => c.order_id === order.id),
         )
         // A parcel still waiting to be booked at another partner has no AWB yet.
         patch = { awb_number: left.find((p) => p.awb_number)?.awb_number ?? null, shipment_status: hasUnshipped(rest) ? 'partial' : 'created', shipment_error: null }

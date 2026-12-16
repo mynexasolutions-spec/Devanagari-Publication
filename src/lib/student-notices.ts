@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fetchParcels, fetchPartRefunds, remainingQuantities, withParcels, type ShippableItem } from "@/lib/parcels";
+import { fetchParcels, fetchCancellations, fetchPartRefunds, remainingQuantities, withParcels, type ShippableItem } from "@/lib/parcels";
 import type { Student } from "@/lib/notice-shared";
 
 // Server only: reads every order with the service role, so callers must have checked for an admin.
@@ -49,7 +49,7 @@ export async function readAudience(): Promise<{ students: Map<string, Student>; 
 
   const students = new Map<string, Student>();
   const books = new Map<string, WaitingBook>();
-  for (const order of withParcels(orders, await fetchParcels(admin), await fetchPartRefunds(admin))) {
+  for (const order of withParcels(orders, await fetchParcels(admin), await fetchPartRefunds(admin), await fetchCancellations(admin))) {
     const email = order.customer_email?.trim().toLowerCase();
     if (!email) continue;
     const known = students.get(email);

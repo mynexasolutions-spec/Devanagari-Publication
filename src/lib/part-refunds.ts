@@ -28,11 +28,16 @@ export function partRefundAmount(
 ): number {
   const balance = paise(Math.max(0, total - refundedTotal(order)));
   if (refundsEverything(order, selection)) return balance;
+  return Math.min(balance, booksWorth(order, discount, selection));
+}
+
+/** What the customer was charged for the chosen copies: their price less their share of the coupon discount. */
+export function booksWorth(order: ShippableOrder, discount: number, selection: Record<string, number>): number {
   const items = order.order_items ?? [];
   const gross = items.reduce((sum, item) => sum + Number(item.unit_price) * item.quantity, 0);
   if (gross <= 0) return 0;
   const chosen = items.reduce((sum, item) => sum + Number(item.unit_price) * (selection[item.id] ?? 0), 0);
-  return Math.min(balance, paise((chosen * Math.max(0, gross - discount)) / gross));
+  return paise((chosen * Math.max(0, gross - discount)) / gross);
 }
 
 export type PayuRecord = { id: string; token: string; status: string; amount: number; failed: boolean };

@@ -4,7 +4,7 @@ import { isAdmin } from '@/lib/require-admin'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { syncIccParcels } from '@/lib/icc-sync'
 import { bookParcel } from '@/lib/parcel-booking'
-import { fetchParcels, fetchPartRefunds, hasUnshipped, withParcels, type ShippableItem } from '@/lib/parcels'
+import { fetchParcels, fetchCancellations, fetchPartRefunds, hasUnshipped, withParcels, type ShippableItem } from '@/lib/parcels'
 
 export type IccActionResult = { ok: boolean; message: string }
 
@@ -127,6 +127,7 @@ export async function removeIccParcel(parcelId: string): Promise<IccActionResult
       [{ id: orderId, awb_number: awb ?? (order?.awb_number as string | null), order_items: (items ?? []) as ShippableItem[] }],
       parcels,
       await fetchPartRefunds(admin, [orderId]),
+      await fetchCancellations(admin, [orderId]),
     )
     const { error: updateError } = await admin
       .from('orders')

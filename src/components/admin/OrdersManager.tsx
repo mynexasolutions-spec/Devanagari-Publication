@@ -45,6 +45,7 @@ import { CancelledShipmentsButton } from "./CancelledShipmentsButton";
 import { SyncIthinkButton } from "./SyncIthinkButton";
 import { IthinkLiveStatus } from "./IthinkLiveStatus";
 import { BookRefunds } from "./BookRefunds";
+import { BookCancels } from "./BookCancels";
 import { refundedTotal } from "@/lib/part-refunds";
 import { getPaymentReason } from "@/actions/payments";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
@@ -54,12 +55,12 @@ import { CustomerPhone } from "./CustomerPhone";
 import { CopyButton, CustomerHistory, UnpaidActions, customerOrders, isUnpaidOnline } from "./OrderExtras";
 import DeliveryAddressCard from "@/components/account/DeliveryAddressCard";
 import { adminUpdateOrderAddress, type DeliveryAddress } from "@/actions/orders";
-import { hasUnshipped, orderAwbs, remainingQuantities, type Parcel, type PartRefund } from "@/lib/parcels";
+import { cancelledCopies, codReduction, hasUnshipped, orderAwbs, remainingQuantities, type Cancellation, type Parcel, type PartRefund } from "@/lib/parcels";
 import { PreorderHold } from "./PreorderHold";
 import { PartnerStats, orderPartners, type PartnerFilter } from "./PartnerStats";
 import { PartnerBadge } from "./PartnerBadge";
 import { IccBulkCsvButton } from "./IccBulkCsvButton";
-import { PARTNERS, partnerOf } from "@/lib/partners";
+import { PARTNERS, awaitingBooking, partnerOf } from "@/lib/partners";
 import { TrackShipmentButton } from "./TrackShipmentButton";
 import { DeleteButton } from "./DeleteButton";
 import { btnSecondary, card, pageTitle } from "./ui";
@@ -112,6 +113,7 @@ export type Order = {
   order_items: OrderItem[];
   shipments?: Parcel[];
   part_refunds?: PartRefund[];
+  cancellations?: Cancellation[];
 };
 
 const STATUS_CONFIG: Record<
@@ -285,8 +287,8 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
     // Revenue is money actually received; unpaid orders are totalled separately.
     const paid = orders.filter((o) => paymentBucket(o) === "paid");
     const unpaid = orders.filter((o) => paymentBucket(o) === "pending");
-    const paidRevenue = paid.reduce((sum, o) => sum + (Number(o.total_amount) || 0) - refundedTotal(o), 0);
-    const pendingAmount = unpaid.reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0);
+    const paidRevenue = paid.reduce((sum, o) => sum + (Number(o.total_amount) || 0) - refundedTotal(o) - codReduction(o), 0);
+    const pendingAmount = unpaid.reduce((sum, o) => sum + (Number(o.total_amount) || 0) - codReduction(o), 0);
     // Unpaid online orders stay "pending" and are not to be dispatched. COD orders start as "confirmed".
     const unsent = orders.filter(
       (o) =>
@@ -324,7 +326,7 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
     const sumBetween = (from: Date, to: Date) =>
       orders
         .filter((o) => live(o) && new Date(o.created_at) >= from && new Date(o.created_at) < to)
-        .reduce((sum, o) => sum + (Number(o.total_amount) || 0) - refundedTotal(o), 0);
+        .reduce((sum, o) => sum + (Number(o.total_amount) || 0) - refundedTotal(o) - codReduction(o), 0);
     const thisMonth = sumBetween(startOfMonth, new Date(now.getFullYear(), now.getMonth() + 1, 1));
     const lastMonth = sumBetween(startOfLastMonth, startOfMonth);
     // No percentage when last month had no sales — "100%" there would be misleading.
@@ -519,6 +521,7 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
       "Total Copies",
       "Total Amount",
       "Refunded Amount",
+      "Cancelled Books",
       "Payment Method",
       "Payment Status",
       "Order Status",
@@ -541,6 +544,7 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
       (o.order_items ?? []).reduce((sum, i) => sum + (i.quantity || 1), 0),
       o.total_amount,
       refundedTotal(o),
+      (o.cancellations ?? []).flatMap((c) => c.items.map((line) => `${line.name} x ${line.quantity}`)).join("; "),
       o.payment_method,
       o.payment_status,
       o.order_status,
@@ -1169,6 +1173,9 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
                             <div className="w-[120px]">
                               <p className="line-clamp-2 text-xs font-medium leading-relaxed text-gray-700">{item.product_name}</p>
                               <span className="text-xs font-semibold text-gray-700">Qty: {item.quantity || 1}</span>
+                              {cancelledCopies(order, item.id) > 0 && (
+                                <span className="block text-xs font-semibold text-rose-700">{cancelledCopies(order, item.id)} cancelled</span>
+                              )}
                             </div>
                           </li>
                         ))}
@@ -1216,6 +1223,11 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
                         {refundedTotal(order) > 0 && (
                           <span className="block whitespace-nowrap text-xs font-medium text-violet-700">
                             Book refund ₹{refundedTotal(order).toLocaleString("en-IN")}
+                          </span>
+                        )}
+                        {codReduction(order) > 0 && (
+                          <span className="block whitespace-nowrap text-xs font-medium text-rose-700">
+                            Collect only ₹{((Number(order.total_amount) || 0) - codReduction(order)).toLocaleString("en-IN")}
                           </span>
                         )}
                         <span className="block text-xs capitalize text-gray-600">
@@ -1798,16 +1810,24 @@ function OrderDetailsModal({
               />
             )}
             <RefundControls key={order.id} order={order} onChange={onPaymentChange} />
-            <BookRefunds key={`books-${order.id}`} order={order} />
+            <div className="flex flex-wrap gap-2 border-t border-gray-100 pt-3 empty:hidden">
+              <BookRefunds key={`books-${order.id}`} order={order} />
+              <BookCancels key={`cancels-${order.id}`} order={order} />
+            </div>
           </div>
 
           <div className="space-y-2.5 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
             <CardTitle icon={Truck}>Shipment</CardTitle>
             <div className="flex items-center justify-between text-xs">
               <span className="text-gray-700">Status</span>
-              <StatusPill status={order.shipment_status}>
-                {order.shipment_status === "partial" ? "Partially shipped" : (order.shipment_status ?? "Unfulfilled")}
-              </StatusPill>
+              {/* A parcel Indian Courier has not booked yet has not gone anywhere. */}
+              {["partial", "created"].includes(order.shipment_status ?? "") && order.shipments?.length && order.shipments.every(awaitingBooking) ? (
+                <StatusPill status="pending">Booking pending</StatusPill>
+              ) : (
+                <StatusPill status={order.shipment_status}>
+                  {order.shipment_status === "partial" ? "Partially shipped" : (order.shipment_status ?? "Unfulfilled")}
+                </StatusPill>
+              )}
             </div>
             {(order.shipments?.length ? order.shipments.some((p) => partnerOf(p) === "ithink") : order.awb_number) ? (
               <IthinkLiveStatus key={order.id} orderId={order.id} />
@@ -1876,6 +1896,9 @@ function OrderDetailsModal({
                         </div>
                         <div>
                           <p className="font-medium text-gray-900">{item.product_name}</p>
+                          {cancelledCopies(order, item.id) > 0 && (
+                            <p className="text-xs font-semibold text-rose-700">{cancelledCopies(order, item.id)} cancelled</p>
+                          )}
                           {item.book_id && (
                             <Link
                               href={`/product/${item.book_id}`}

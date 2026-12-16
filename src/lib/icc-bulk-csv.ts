@@ -1,4 +1,4 @@
-import { hasUnshipped, remainingQuantities, type ShippableItem, type ShippableOrder } from "@/lib/parcels";
+import { cancelledTotal, hasUnshipped, parcelCodAmount, remainingQuantities, type ShippableItem, type ShippableOrder } from "@/lib/parcels";
 
 // The orders as Indian Courier Company's "Bulk Booking" upload wants them (one row per order, up to 5 books).
 // No server-only imports: it is built in the browser from the orders already on the page. The column names and
@@ -120,8 +120,11 @@ export function buildBulkRows(
     const booksValue = lines.reduce((sum, line) => sum + Number(line.item.unit_price) * line.quantity, 0);
     const shipping = first ? Number(order.shipping_charge ?? 0) : 0;
     const discount = first ? Number(order.discount_amount ?? 0) : 0;
-    // The whole order's total only when this parcel takes every book still to send; otherwise just these books.
-    const amount = first && lines.length === open.length ? Number(order.total_amount) : booksValue + shipping;
+    // COD: exactly what recording the parcel will store. Prepaid: the declared value, which is the whole order's
+    // total (less cancelled books) only when this parcel takes every book still to send.
+    const amount = isCod
+      ? parcelCodAmount(order, Number(order.total_amount), Object.fromEntries(lines.map((line) => [line.item.id, line.quantity])))
+      : first && lines.length === open.length ? Number(order.total_amount) - cancelledTotal(order) : booksValue + shipping;
 
     const words = plain(order.customer_name, "Customer").split(" ");
     const lastName = words.length > 1 ? words.pop()! : "";

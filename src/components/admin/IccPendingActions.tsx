@@ -16,6 +16,8 @@ export function IccPendingActions({ parcel }: { parcel: Parcel }) {
   const [note, setNote] = useState<IccActionResult | null>(null);
   const [copied, setCopied] = useState(false);
   const pending = !parcel.awb_number;
+  // Four buttons before booking: two to a row, evenly sized.
+  const action = pending ? `${small} flex-1 basis-[40%] justify-center whitespace-nowrap` : small;
 
   const run = (action: () => Promise<IccActionResult>) => {
     setNote(null);
@@ -35,12 +37,12 @@ export function IccPendingActions({ parcel }: { parcel: Parcel }) {
       <div className="flex flex-wrap gap-1.5">
         {pending && (
           <>
-            <a href={PANEL_URL} target="_blank" rel="noreferrer" className={small}>
+            <a href={PANEL_URL} target="_blank" rel="noreferrer" className={action}>
               <ExternalLink className="h-3 w-3" /> Open panel
             </a>
             <button
               type="button"
-              className={small}
+              className={action}
               onClick={() =>
                 navigator.clipboard.writeText(parcel.provider_ref ?? "").then(() => {
                   setCopied(true);
@@ -50,14 +52,14 @@ export function IccPendingActions({ parcel }: { parcel: Parcel }) {
             >
               <Copy className="h-3 w-3" /> {copied ? "Copied" : "Copy order no."}
             </button>
-            <button type="button" className={small} disabled={busy} onClick={() => run(() => checkIccOrder(parcel.order_id))}>
+            <button type="button" className={action} disabled={busy} onClick={() => run(() => checkIccOrder(parcel.order_id))}>
               {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />} Check for AWB
             </button>
           </>
         )}
         <button
           type="button"
-          className={small + " text-red-700"}
+          className={action + " text-red-700"}
           disabled={busy}
           onClick={() => {
             if (window.confirm(`Remove this parcel so the books can be sent again?\n\nDelete or cancel ${parcel.provider_ref} in the Indian Courier panel first, or it may go out twice.`)) {

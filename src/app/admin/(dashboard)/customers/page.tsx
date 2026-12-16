@@ -5,7 +5,7 @@ import { IndianRupee, Repeat, Search, TrendingUp, Users } from "lucide-react";
 import Link from "next/link";
 import { paymentBucket } from "@/lib/order-payment";
 import { fetchAllRows } from "@/lib/fetch-all";
-import { fetchPartRefunds } from "@/lib/parcels";
+import { fetchPartRefunds, codReduction, fetchCancellations, type Cancellation } from "@/lib/parcels";
 
 type SearchParams = Promise<{ q?: string }>;
 
@@ -40,12 +40,18 @@ export default async function CustomersPage({ searchParams }: { searchParams: Se
     console.error(error);
     return [];
   });
-  // Money kept: what was paid, less any book-wise refunds.
+  const cancellations = await fetchCancellations(supabase).catch((error) => {
+    console.error(error);
+    return [];
+  });
+  // Money kept: what was paid, less any book-wise refunds and COD books cancelled.
   const refunded = new Map<string, number>();
   for (const refund of refunds) {
     if (refund.status !== "failed") refunded.set(refund.order_id, (refunded.get(refund.order_id) ?? 0) + Number(refund.amount));
   }
-  const net = (o: { id: string; total_amount: number | string | null }) => (Number(o.total_amount) || 0) - (refunded.get(o.id) ?? 0);
+  const cancelled = new Map<string, Cancellation[]>();
+  for (const row of cancellations) cancelled.set(row.order_id, [...(cancelled.get(row.order_id) ?? []), row]);
+  const net = (o: { id: string; total_amount: number | string | null; payment_method: string | null }) => (Number(o.total_amount) || 0) - (refunded.get(o.id) ?? 0) - codReduction({ payment_method: o.payment_method, cancellations: cancelled.get(o.id) });
 
   const byEmail = new Map<string, Customer>();
   for (const o of orders) {

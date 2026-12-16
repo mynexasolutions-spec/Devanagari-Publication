@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fetchParcels, fetchPartRefunds, parcelCodAmount, remainingQuantities, resolveSelection, selectionValue, withParcels } from "@/lib/parcels";
+import { fetchCancellations, fetchParcels, fetchPartRefunds, parcelCodAmount, remainingQuantities, resolveSelection, selectionValue, withParcels } from "@/lib/parcels";
 import { PARTNERS, type ShippingPartner } from "@/lib/partners";
 
 // Everything about sending a parcel that does not depend on who carries it: locking the order so it cannot be
@@ -67,7 +67,7 @@ export async function bookParcel(orderId: string, chosen: unknown, partner: Ship
     const allItems = (items || []) as BookingItem[];
     if (!allItems.length) throw new Error("Order has no items to ship");
 
-    const [withSent] = withParcels([{ id: orderId, awb_number: order.awb_number, order_items: allItems }], await fetchParcels(admin, [orderId]), await fetchPartRefunds(admin, [orderId]));
+    const [withSent] = withParcels([{ id: orderId, awb_number: order.awb_number, order_items: allItems }], await fetchParcels(admin, [orderId]), await fetchPartRefunds(admin, [orderId]), await fetchCancellations(admin, [orderId]));
     const selection = resolveSelection(withSent, chosen);
     const left = remainingQuantities(withSent);
     const complete = allItems.every((item) => (selection[item.id] ?? 0) === left[item.id]);
