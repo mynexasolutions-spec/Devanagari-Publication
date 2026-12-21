@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { RotateCcw } from "lucide-react";
 import { checkBookRefunds, refundBooks, type PartRefundResult } from "@/actions/part-refunds";
 import { remainingQuantities, type PartRefund } from "@/lib/parcels";
-import { partRefundAmount, refundsEverything } from "@/lib/part-refunds";
+import { partRefundAmount, refundableQuantities, refundsEverything } from "@/lib/part-refunds";
 import { btnSecondary } from "./ui";
 import type { Order } from "./OrdersManager";
 
@@ -27,7 +27,8 @@ export function BookRefunds({ order }: { order: Order }) {
   const [isPending, startTransition] = useTransition();
 
   const refunds = order.part_refunds ?? [];
-  const left = remainingQuantities(order);
+  const left = refundableQuantities(order);
+  const unshipped = remainingQuantities(order);
   const items = (order.order_items ?? []).filter((item) => left[item.id] > 0);
   const canRefund =
     order.payment_method === "online" &&
@@ -110,7 +111,10 @@ export function BookRefunds({ order }: { order: Order }) {
                 <li key={item.id} className="flex items-center justify-between gap-3 py-2.5">
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-gray-900">{item.product_name}</p>
-                    <p className="text-xs text-gray-700">{money(item.unit_price)} each</p>
+                    <p className="text-xs text-gray-700">
+                      {money(item.unit_price)} each
+                      {left[item.id] > unshipped[item.id] && ` · ${left[item.id] - unshipped[item.id]} already sent`}
+                    </p>
                   </div>
                   <select
                     aria-label={`Copies to refund of ${item.product_name}`}
@@ -136,7 +140,7 @@ export function BookRefunds({ order }: { order: Order }) {
               <p className="mt-1 text-xs text-gray-700">
                 {chosen && refundsEverything(order, selection)
                   ? "No book is left, so the whole remaining amount (with shipping) is returned and the order is cancelled."
-                  : "Book price less its share of any coupon. Shipping is not returned. The refunded copies will not be shipped."}
+                  : "Book price less its share of any coupon. Shipping is not returned. Copies not yet shipped are refunded first and will not be shipped. For a copy already sent, only the money goes back."}
               </p>
             </div>
 

@@ -1,7 +1,7 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { resolveSelection } from '@/lib/parcels'
-import { matchRefunds, partRefundAmount } from '@/lib/part-refunds'
+import { matchRefunds, partRefundAmount, refundableQuantities } from '@/lib/part-refunds'
 import { loadRefundableOrder, reconcilePartRefunds, settleOrderAfterRefunds } from '@/lib/part-refund-sync'
 import { getPayuRefunds, requestPayuRefund } from '@/lib/payu'
 import { isAdmin } from '@/lib/require-admin'
@@ -36,9 +36,9 @@ export async function refundBooks(orderId: string, chosen: Record<string, number
 
     let selection: Record<string, number>
     try {
-      selection = resolveSelection(order, chosen)
+      selection = resolveSelection(order, chosen, refundableQuantities(order))
     } catch {
-      return { ok: false, message: 'Choose books that are not yet shipped or refunded. Refresh the page and try again.' }
+      return { ok: false, message: 'These books cannot be refunded. A book in a parcel can be refunded once the parcel is shipped. Refresh the page and try again.' }
     }
     const discount = Number(order.discount_amount ?? 0)
     const amount = partRefundAmount(order, Number(order.total_amount), discount, selection)
@@ -69,7 +69,7 @@ export async function refundBooks(orderId: string, chosen: Record<string, number
       const fresh = await loadRefundableOrder(orderId)
       if (fresh && fresh.payment_status === 'paid' && fresh.shipment_status !== 'processing') {
         const others = { ...fresh, part_refunds: fresh.part_refunds.filter((r) => r.id !== id) }
-        resolveSelection(others, selection)
+        resolveSelection(others, selection, refundableQuantities(others))
         unchanged = partRefundAmount(others, Number(fresh.total_amount), discount, selection) === amount
       }
     } catch (error) {

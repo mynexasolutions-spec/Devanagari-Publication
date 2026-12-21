@@ -1,7 +1,27 @@
 // Book-wise refunds (part-refunds-migration.sql). Pure maths, shared by the admin dialog and the server.
-import { liveRefunds, type PartRefund, type ShippableOrder } from "@/lib/parcels";
+import { droppedCopies, liveRefunds, remainingQuantities, type PartRefund, type ShippableOrder } from "@/lib/parcels";
 
 const paise = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * Copies of each order item whose money can still be returned: those not shipped yet, plus those already on their
+ * way or delivered. A copy in a parcel that has not left is excluded, or it would be refunded and still be sent.
+ */
+export function refundableQuantities(order: ShippableOrder & { order_status: string }): Record<string, number> {
+  const unshipped = remainingQuantities(order);
+  const parcels = order.shipments ?? [];
+  const delivered = order.order_status === "delivered";
+  const gone = parcels.filter((p) => delivered || p.delivery_status !== "booked").flatMap((p) => p.items);
+  // Orders shipped before parcels existed carry only an AWB, which covered everything.
+  const goneWhole = !parcels.length && Boolean(order.awb_number) && (delivered || order.order_status === "shipped");
+
+  const refundable: Record<string, number> = {};
+  for (const item of order.order_items ?? []) {
+    const sent = goneWhole ? item.quantity : gone.filter((line) => line.order_item_id === item.id).reduce((sum, line) => sum + line.quantity, 0);
+    refundable[item.id] = Math.max(0, Math.min(item.quantity - droppedCopies(order, item.id), unshipped[item.id] + sent));
+  }
+  return refundable;
+}
 
 export const refundedTotal = (order: ShippableOrder) => paise(liveRefunds(order).reduce((sum, r) => sum + Number(r.amount), 0));
 

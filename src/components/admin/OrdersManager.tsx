@@ -46,6 +46,7 @@ import { SyncIthinkButton } from "./SyncIthinkButton";
 import { IthinkLiveStatus } from "./IthinkLiveStatus";
 import { BookRefunds } from "./BookRefunds";
 import { BookCancels } from "./BookCancels";
+import { BookStatus } from "./BookStatus";
 import { refundedTotal } from "@/lib/part-refunds";
 import { getPaymentReason } from "@/actions/payments";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
@@ -55,7 +56,7 @@ import { CustomerPhone } from "./CustomerPhone";
 import { CopyButton, CustomerHistory, UnpaidActions, customerOrders, isUnpaidOnline } from "./OrderExtras";
 import DeliveryAddressCard from "@/components/account/DeliveryAddressCard";
 import { adminUpdateOrderAddress, type DeliveryAddress } from "@/actions/orders";
-import { cancelledCopies, codReduction, hasUnshipped, orderAwbs, remainingQuantities, type Cancellation, type Parcel, type PartRefund } from "@/lib/parcels";
+import { codReduction, hasUnshipped, orderAwbs, remainingQuantities, type Cancellation, type Parcel, type PartRefund } from "@/lib/parcels";
 import { PreorderHold } from "./PreorderHold";
 import { PartnerStats, orderPartners, type PartnerFilter } from "./PartnerStats";
 import { PartnerBadge } from "./PartnerBadge";
@@ -1173,9 +1174,7 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
                             <div className="w-[120px]">
                               <p className="line-clamp-2 text-xs font-medium leading-relaxed text-gray-700">{item.product_name}</p>
                               <span className="text-xs font-semibold text-gray-700">Qty: {item.quantity || 1}</span>
-                              {cancelledCopies(order, item.id) > 0 && (
-                                <span className="block text-xs font-semibold text-rose-700">{cancelledCopies(order, item.id)} cancelled</span>
-                              )}
+                              <BookStatus order={order} item={item} />
                             </div>
                           </li>
                         ))}
@@ -1896,9 +1895,7 @@ function OrderDetailsModal({
                         </div>
                         <div>
                           <p className="font-medium text-gray-900">{item.product_name}</p>
-                          {cancelledCopies(order, item.id) > 0 && (
-                            <p className="text-xs font-semibold text-rose-700">{cancelledCopies(order, item.id)} cancelled</p>
-                          )}
+                          <BookStatus order={order} item={item} />
                           {item.book_id && (
                             <Link
                               href={`/product/${item.book_id}`}

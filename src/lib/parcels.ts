@@ -96,6 +96,47 @@ export function remainingQuantities(order: ShippableOrder): Record<string, numbe
 
 export const hasUnshipped = (order: ShippableOrder) => Object.values(remainingQuantities(order)).some((n) => n > 0);
 
+export type BookState = "delivered" | "shipped" | "booked" | "unsent" | "refunding" | "refunded" | "cancelled";
+
+/**
+ * Where the copies of one book are, for showing on the order. Empty while nothing has happened to the order yet.
+ * A refunded copy shows as refunded even if it had been sent; copies not yet sent are taken as refunded first.
+ */
+export function bookStates(order: ShippableOrder & { order_status: string }, item: ShippableItem): { state: BookState; count: number }[] {
+  const parcels = order.shipments ?? [];
+  const refunds = liveRefunds(order);
+  const cancelled = cancelledCopies(order, item.id);
+  if (!parcels.length && !order.awb_number && !refunds.length && !cancelled) return [];
+
+  const sent = { delivered: 0, shipped: 0, booked: 0 };
+  for (const parcel of parcels) sent[parcel.delivery_status] += copiesIn([parcel], item.id);
+  // Orders shipped before parcels existed carry only an AWB, which covered everything.
+  if (!parcels.length && order.awb_number) {
+    sent[order.order_status === "delivered" ? "delivered" : order.order_status === "shipped" ? "shipped" : "booked"] = item.quantity;
+  }
+
+  const completed = copiesIn(refunds.filter((r) => r.status === "completed"), item.id);
+  const refunded = copiesIn(refunds, item.id);
+  const unsent = Math.max(0, item.quantity - cancelled - sent.delivered - sent.shipped - sent.booked);
+  let refundedAfterSending = Math.max(0, refunded - unsent);
+  for (const state of ["delivered", "shipped", "booked"] as const) {
+    const taken = Math.min(sent[state], refundedAfterSending);
+    sent[state] -= taken;
+    refundedAfterSending -= taken;
+  }
+
+  const states: { state: BookState; count: number }[] = [
+    { state: "delivered", count: sent.delivered },
+    { state: "shipped", count: sent.shipped },
+    { state: "booked", count: sent.booked },
+    { state: "unsent", count: order.order_status === "cancelled" ? 0 : Math.max(0, unsent - refunded) },
+    { state: "refunded", count: completed },
+    { state: "refunding", count: refunded - completed },
+    { state: "cancelled", count: cancelled },
+  ];
+  return states.filter((s) => s.count > 0);
+}
+
 export const orderAwbs = (order: ShippableOrder): string[] =>
   order.shipments?.length ? order.shipments.map((p) => p.awb_number).filter(Boolean) : order.awb_number ? [order.awb_number] : [];
 
@@ -117,9 +158,8 @@ export function parcelCodAmount(order: ShippableOrder, total: number, selection:
   return all > 0 ? Math.min(due, Math.round((net * selectionValue(items, selection)) / all)) : 0;
 }
 
-/** The chosen books, checked against what is still unshipped. No choice means everything that is left. */
-export function resolveSelection(order: ShippableOrder, chosen?: unknown): Record<string, number> {
-  const left = remainingQuantities(order);
+/** The chosen books, checked against `left` (by default what is still unshipped). No choice means all of it. */
+export function resolveSelection(order: ShippableOrder, chosen?: unknown, left = remainingQuantities(order)): Record<string, number> {
   const selection: Record<string, number> = {};
   if (chosen === undefined) {
     for (const [id, n] of Object.entries(left)) if (n > 0) selection[id] = n;
