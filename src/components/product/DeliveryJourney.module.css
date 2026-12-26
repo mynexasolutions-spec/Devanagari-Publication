@@ -1,0 +1,203 @@
+/*
+ * One 10s loop shared by every moving part, so they stay in step:
+ *   0-6%   book drops into  the truck      8-28%  drive to stop 2
+ *   36-56% drive to stop 3                  60-80% drive to stop 4
+ *   81-85% parcel drops to the house        94-100% fade out and reset
+ *
+ * The base styles are the finished state (everything delivered). That is what
+ * people who prefer reduced motion see; the loop is added only for the rest.
+ */
+
+.truck {
+  transform: translateX(100%);
+}
+
+.fill {
+  transform-origin: left center;
+}
+
+.wheel,
+.puff {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.book,
+.parcel,
+.speed,
+.ring {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .truck,
+  .fill,
+  .wheel,
+  .book,
+  .parcel,
+  .speed,
+  .lit,
+  .ring {
+    /* Longhands on purpose: the CSS compiler turns a shorthand with no name into "none". */
+    animation-duration: 10s;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+    animation-fill-mode: both;
+    animation-play-state: paused;
+  }
+
+  .truck { animation-name: drive; }
+  .fill { animation-name: fill; }
+  .wheel { animation-name: spin; }
+  .book { animation-name: book; }
+  .parcel { animation-name: parcel; }
+  .speed { animation-name: speed; }
+
+  .body {
+    animation: bob 0.35s ease-in-out infinite alternate paused;
+  }
+
+  .puff {
+    animation: puff 0.9s ease-out infinite paused;
+  }
+
+  .puffLate {
+    animation-delay: -0.45s;
+  }
+
+  .cloud {
+    animation: drift 9s ease-in-out infinite alternate paused;
+  }
+
+  .stop2 .lit { animation-name: lit2; }
+  .stop3 .lit { animation-name: lit3; }
+  .stop4 .lit { animation-name: lit4; }
+  .stop2 .ring { animation-name: ring2; }
+  .stop3 .ring { animation-name: ring3; }
+  .stop4 .ring { animation-name: ring4; }
+
+  /* The first stop is always done, so it never blinks. */
+  .stop1 .lit,
+  .stop1 .ring {
+    animation: none;
+  }
+
+  .running .truck,
+  .running .fill,
+  .running .wheel,
+  .running .book,
+  .running .parcel,
+  .running .speed,
+  .running .body,
+  .running .puff,
+  .running .cloud,
+  .running .lit,
+  .running .ring {
+    animation-play-state: running;
+  }
+}
+
+/* The truck sits in a box as wide as the road, so 100% here is the full trip. */
+@keyframes drive {
+  0%, 8% { transform: translateX(0); opacity: 1; }
+  28%, 36% { transform: translateX(33.333%); }
+  56%, 60% { transform: translateX(66.667%); }
+  80%, 94% { transform: translateX(100%); opacity: 1; }
+  97% { transform: translateX(100%); opacity: 0; }
+  97.01% { transform: translateX(0); opacity: 0; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes fill {
+  0%, 8% { transform: scaleX(0); opacity: 1; }
+  28%, 36% { transform: scaleX(0.33333); }
+  56%, 60% { transform: scaleX(0.66667); }
+  80%, 94% { transform: scaleX(1); opacity: 1; }
+  97% { transform: scaleX(1); opacity: 0; }
+  97.01%, 100% { transform: scaleX(0); opacity: 0; }
+}
+
+@keyframes spin {
+  0%, 8% { transform: rotate(0deg); }
+  28%, 36% { transform: rotate(1080deg); }
+  56%, 60% { transform: rotate(2160deg); }
+  80%, 100% { transform: rotate(3240deg); }
+}
+
+@keyframes bob {
+  from { transform: translateY(0); }
+  to { transform: translateY(-1px); }
+}
+
+@keyframes speed {
+  0%, 10% { opacity: 0; }
+  14%, 23% { opacity: 1; }
+  27%, 38% { opacity: 0; }
+  42%, 51% { opacity: 1; }
+  55%, 62% { opacity: 0; }
+  66%, 75% { opacity: 1; }
+  79%, 100% { opacity: 0; }
+}
+
+@keyframes puff {
+  from { transform: translate(0, 0) scale(0.4); opacity: 0.55; }
+  to { transform: translate(-16px, -7px) scale(1.5); opacity: 0; }
+}
+
+@keyframes drift {
+  from { transform: translateX(-14px); }
+  to { transform: translateX(14px); }
+}
+
+@keyframes book {
+  0% { transform: translateY(-28px) rotate(-10deg); opacity: 0; }
+  2% { transform: translateY(-28px) rotate(-10deg); opacity: 1; }
+  5% { transform: translateY(6px) rotate(0deg); opacity: 1; }
+  6%, 100% { transform: translateY(12px) rotate(0deg); opacity: 0; }
+}
+
+@keyframes parcel {
+  0%, 80% { transform: translateY(-34px) scale(0.6); opacity: 0; }
+  81.5% { transform: translateY(-34px) scale(1); opacity: 1; }
+  85% { transform: translateY(36px) scale(1); opacity: 1; }
+  86%, 100% { transform: translateY(36px) scale(0.5); opacity: 0; }
+}
+
+@keyframes lit2 {
+  0%, 27% { transform: scale(0.4); opacity: 0; }
+  30% { transform: scale(1.12); opacity: 1; }
+  32%, 94% { transform: scale(1); opacity: 1; }
+  97%, 100% { transform: scale(1); opacity: 0; }
+}
+
+@keyframes lit3 {
+  0%, 55% { transform: scale(0.4); opacity: 0; }
+  58% { transform: scale(1.12); opacity: 1; }
+  60%, 94% { transform: scale(1); opacity: 1; }
+  97%, 100% { transform: scale(1); opacity: 0; }
+}
+
+@keyframes lit4 {
+  0%, 84.5% { transform: scale(0.4); opacity: 0; }
+  87% { transform: scale(1.12); opacity: 1; }
+  89%, 94% { transform: scale(1); opacity: 1; }
+  97%, 100% { transform: scale(1); opacity: 0; }
+}
+
+@keyframes ring2 {
+  0%, 28% { transform: scale(1); opacity: 0; }
+  29% { transform: scale(1); opacity: 0.45; }
+  36%, 100% { transform: scale(1.7); opacity: 0; }
+}
+
+@keyframes ring3 {
+  0%, 56% { transform: scale(1); opacity: 0; }
+  57% { transform: scale(1); opacity: 0.45; }
+  64%, 100% { transform: scale(1.7); opacity: 0; }
+}
+
+@keyframes ring4 {
+  0%, 85% { transform: scale(1); opacity: 0; }
+  86% { transform: scale(1); opacity: 0.6; }
+  94%, 100% { transform: scale(2); opacity: 0; }
+}

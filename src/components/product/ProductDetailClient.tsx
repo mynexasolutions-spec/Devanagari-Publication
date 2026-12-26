@@ -41,6 +41,7 @@ import { useCartWishlist } from "@/components/providers/CartWishlistProvider";
 import { SITE_DEFAULTS, formatShipDate, getSiteSettings } from "@/lib/site-settings";
 import SampleReaderModal from "@/components/product/SampleReaderModal";
 import BookReviews from "@/components/product/BookReviews";
+import DeliveryJourney from "@/components/product/DeliveryJourney";
 
 interface ProductDetailClientProps {
   id?: string;
@@ -774,6 +775,16 @@ export default function ProductDetailClient({ id }: ProductDetailClientProps) {
             </div>
           </div>
         </div>
+
+        {/* ============================================================ */}
+        {/* DELIVERY JOURNEY ANIMATION                                   */}
+        {/* ============================================================ */}
+        {book.inStock && (
+          <DeliveryJourney
+            deliveryDays={siteSettings.standard_delivery_days || SITE_DEFAULTS.standard_delivery_days}
+            shipsFrom={book.isPreorder ? formatShipDate(book.releaseDate) : undefined}
+          />
+        )}
 
         {/* ============================================================ */}
         {/* BOTTOM TWO-COLUMN SECTION                                    */}
