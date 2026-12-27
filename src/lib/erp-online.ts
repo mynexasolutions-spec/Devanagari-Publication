@@ -9,6 +9,12 @@ export function countsForAuthor(order: Pick<ErpOrder, "order_status" | "payment_
   return order.payment_method !== "cod" || order.order_status === "delivered" || order.payment_status === "paid";
 }
 
+/** A book's photo addresses, cover first. */
+export function bookPhotos(cover: unknown, others: unknown): string[] {
+  const all = [cover, ...(Array.isArray(others) ? others : [])];
+  return [...new Set(all.filter((u): u is string => typeof u === "string" && u.startsWith("https://")))];
+}
+
 export function onlineSales(orders: (ErpOrder & { refunds: ErpRefund[] })[]) {
   const lines = new Map<string, { date: string; bookId: string; quantity: number; amount: number }>();
   let unknown = 0; // copies of items that are no longer linked to any book

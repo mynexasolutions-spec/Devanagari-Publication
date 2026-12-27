@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { allowed, reply } from "@/lib/erp-auth";
-import { onlineSales } from "@/lib/erp-online";
+import { bookPhotos, onlineSales } from "@/lib/erp-online";
 import type { ErpOrder, ErpRefund } from "@/lib/erp-summary";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
 
     const [authors, books] = await Promise.all([
       admin.from("authors").select("id,name").order("name"),
-      admin.from("books").select("id,title,isbn,author,price,original_price").order("title"),
+      admin.from("books").select("id,title,isbn,author,price,original_price,image_url,images").order("title"),
     ]);
     if (authors.error) throw authors.error;
     if (books.error) throw books.error;
@@ -59,6 +59,7 @@ export async function GET(request: Request) {
       books: books.data.map((b) => ({
         id: b.id, title: b.title, isbn: b.isbn ?? "", author: b.author ?? "",
         price: Number(b.price ?? 0), mrp: Number(b.original_price ?? b.price ?? 0),
+        images: bookPhotos(b.image_url, b.images),
       })),
       ...onlineSales(orders.map((o) => ({ ...o, refunds: refunds.get(o.id) ?? [] }))),
     });
