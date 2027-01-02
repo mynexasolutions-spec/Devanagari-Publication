@@ -45,6 +45,7 @@ import { CancelledShipmentsButton } from "./CancelledShipmentsButton";
 import { SyncIthinkButton } from "./SyncIthinkButton";
 import { IthinkLiveStatus } from "./IthinkLiveStatus";
 import { BookRefunds } from "./BookRefunds";
+import { BulkRefundButton } from "./BulkRefundButton";
 import { BookCancels } from "./BookCancels";
 import { BookStatus } from "./BookStatus";
 import { refundedTotal } from "@/lib/part-refunds";
@@ -653,6 +654,11 @@ export function OrdersManager({ orders: initialOrders, initialQuery = "" }: { or
               selected={selectedIds.size > 0}
               only={bulkOnly}
               bookTitle={bookOptions.find(([key]) => key === bookFilter)?.[1]}
+            />
+            <BulkRefundButton
+              orders={selectedIds.size > 0 ? orders.filter((o) => selectedIds.has(o.id)) : filteredOrders}
+              scope={selectedIds.size > 0 ? "selected" : activeFilters.length > 0 || partnerFilter !== "all" ? "filtered" : "all"}
+              initialBook={bookFilter === "all" ? null : bookFilter}
             />
           </div>
         </div>

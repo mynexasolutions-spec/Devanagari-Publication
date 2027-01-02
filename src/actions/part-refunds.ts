@@ -1,7 +1,7 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { resolveSelection } from '@/lib/parcels'
-import { matchRefunds, partRefundAmount, refundableQuantities } from '@/lib/part-refunds'
+import { bulkRefundBlocker, matchRefunds, partRefundAmount, refundableQuantities, unsentQuantities } from '@/lib/part-refunds'
 import { loadRefundableOrder, reconcilePartRefunds, settleOrderAfterRefunds } from '@/lib/part-refund-sync'
 import { getPayuRefunds, requestPayuRefund } from '@/lib/payu'
 import { isAdmin } from '@/lib/require-admin'
@@ -20,6 +20,25 @@ const UNCLEAR: PartRefundResult = {
 
 /** Returns the money for some books of a paid online order through PayU. The rest of the order carries on. Admin only. */
 export async function refundBooks(orderId: string, chosen: Record<string, number>): Promise<PartRefundResult> {
+  const result = await sendRefund(orderId, chosen)
+  revalidatePath('/admin/orders')
+  return result
+}
+
+/**
+ * One order of a bulk refund. Stricter than refundBooks: only copies that have not been sent, and only if the
+ * amount is still the one the admin saw. Admin only.
+ */
+export async function bulkRefundBooks(orderId: string, chosen: Record<string, number>, expected: number): Promise<PartRefundResult> {
+  if (typeof expected !== 'number' || !(expected > 0)) return { ok: false, message: 'Choose the books to refund.' }
+  // No revalidatePath here: it would load the whole orders list again after every single order of a run.
+  return sendRefund(orderId, chosen, expected)
+}
+
+/** `expected` is the amount shown to the admin in a bulk refund, which also limits it to copies not sent yet. */
+async function sendRefund(orderId: string, chosen: Record<string, number>, expected?: number): Promise<PartRefundResult> {
+  const bulk = expected !== undefined
+  const limits = bulk ? unsentQuantities : refundableQuantities
   try {
     if (!(await isAdmin())) return { ok: false, message: 'Please sign in as an admin.' }
     if (typeof orderId !== 'string' || !chosen || typeof chosen !== 'object') return { ok: false, message: 'Choose the books to refund.' }
@@ -34,15 +53,22 @@ export async function refundBooks(orderId: string, chosen: Record<string, number
       return { ok: false, message: 'An earlier refund on this order is still being checked. Press "Check Status" first.' }
     }
 
+    const blocked = bulk ? bulkRefundBlocker(order) : null
+    if (blocked) return { ok: false, message: `${blocked}, so it was left out.` }
+
     let selection: Record<string, number>
     try {
-      selection = resolveSelection(order, chosen, refundableQuantities(order))
+      selection = resolveSelection(order, chosen, limits(order))
     } catch {
+      if (bulk) return { ok: false, message: 'These books were sent, refunded or cancelled in the meantime. No money was sent.' }
       return { ok: false, message: 'These books cannot be refunded. A book in a parcel can be refunded once the parcel is shipped. Refresh the page and try again.' }
     }
     const discount = Number(order.discount_amount ?? 0)
     const amount = partRefundAmount(order, Number(order.total_amount), discount, selection)
     if (amount <= 0) return { ok: false, message: 'There is no money left to refund for these books.' }
+    if (bulk && Math.abs(amount - expected) >= 0.01) {
+      return { ok: false, message: `The amount is now ${money(amount)}, not ${money(expected)}. No money was sent. Refresh the page and check this order.` }
+    }
 
     // Money refunded from the PayU dashboard is not recorded here, so the sum could not be trusted.
     if (matchRefunds(order.part_refunds, await getPayuRefunds(order.payment_id), Date.now()).unknown.length) {
@@ -67,9 +93,9 @@ export async function refundBooks(orderId: string, chosen: Record<string, number
     let unchanged = false
     try {
       const fresh = await loadRefundableOrder(orderId)
-      if (fresh && fresh.payment_status === 'paid' && fresh.shipment_status !== 'processing') {
+      if (fresh && fresh.payment_status === 'paid' && fresh.shipment_status !== 'processing' && !(bulk && bulkRefundBlocker(fresh, id))) {
         const others = { ...fresh, part_refunds: fresh.part_refunds.filter((r) => r.id !== id) }
-        resolveSelection(others, selection, refundableQuantities(others))
+        resolveSelection(others, selection, limits(others))
         unchanged = partRefundAmount(others, Number(fresh.total_amount), discount, selection) === amount
       }
     } catch (error) {
@@ -79,7 +105,6 @@ export async function refundBooks(orderId: string, chosen: Record<string, number
       await admin.from('order_refunds').delete().eq('id', id)
       return { ok: false, message: 'This order changed just now, so no money was sent. Refresh the page and check it again.' }
     }
-    revalidatePath('/admin/orders')
 
     let reply: { accepted: boolean; message: string; requestId: string | null }
     try {
@@ -93,7 +118,6 @@ export async function refundBooks(orderId: string, chosen: Record<string, number
       const { error } = await admin.from('order_refunds').update({ status: 'pending', request_id: reply.requestId }).eq('id', id)
       if (error) throw error
       await settleOrderAfterRefunds(orderId)
-      revalidatePath('/admin/orders')
       return { ok: true, message: `Refund of ${money(amount)} started. PayU says: "${reply.message}". It usually reaches the customer in 5-7 working days.` }
     }
 
@@ -101,7 +125,6 @@ export async function refundBooks(orderId: string, chosen: Record<string, number
     if (/pending|token|already/i.test(reply.message)) return UNCLEAR
     if (matchRefunds(order.part_refunds, await getPayuRefunds(order.payment_id), Date.now()).unknown.length) return UNCLEAR
     await admin.from('order_refunds').update({ status: 'failed' }).eq('id', id)
-    revalidatePath('/admin/orders')
     return { ok: false, message: `PayU did not accept the refund: "${reply.message}". No money was sent.` }
   } catch (error) {
     console.error('Book refund failed', error)

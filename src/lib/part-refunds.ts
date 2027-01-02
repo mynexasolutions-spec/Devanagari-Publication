@@ -1,5 +1,5 @@
 // Book-wise refunds (part-refunds-migration.sql). Pure maths, shared by the admin dialog and the server.
-import { droppedCopies, liveRefunds, remainingQuantities, type PartRefund, type ShippableOrder } from "@/lib/parcels";
+import { droppedCopies, liveRefunds, remainingQuantities, type PartRefund, type ShippableItem, type ShippableOrder } from "@/lib/parcels";
 
 const paise = (value: number) => Math.round(value * 100) / 100;
 
@@ -21,6 +21,55 @@ export function refundableQuantities(order: ShippableOrder & { order_status: str
     refundable[item.id] = Math.max(0, Math.min(item.quantity - droppedCopies(order, item.id), unshipped[item.id] + sent));
   }
   return refundable;
+}
+
+/**
+ * Copies of each order item that certainly have not left: what a bulk refund may return. An order marked delivered,
+ * or marked shipped without any parcel, was handed over outside the courier system, so nothing of it counts.
+ */
+export function unsentQuantities(order: ShippableOrder & { order_status: string }): Record<string, number> {
+  const handedOver = order.order_status === "delivered" || (order.order_status === "shipped" && !order.shipments?.length);
+  const left = remainingQuantities(order);
+  return handedOver ? Object.fromEntries(Object.keys(left).map((id) => [id, 0])) : left;
+}
+
+type BulkRefundOrder = ShippableOrder & {
+  order_status: string;
+  payment_status: string;
+  payment_method: string | null;
+  payment_id: string | null;
+  shipment_status: string | null;
+};
+
+/** Why an order is left out of a bulk refund whatever its books, or null. `ownRefund` is the refund being made now. */
+export function bulkRefundBlocker(order: BulkRefundOrder, ownRefund?: string): string | null {
+  if (order.payment_status?.startsWith("refund")) return "Already refunded";
+  if (order.payment_method !== "online") return "Cash on Delivery (no online payment to return)";
+  if (order.payment_status !== "paid") return "Not paid";
+  if (order.order_status === "cancelled" || order.order_status === "payment_failed") return "Cancelled order (refund it from the order itself)";
+  if (!order.payment_id) return "No PayU payment number";
+  if (order.shipment_status === "processing") return "Shipment in progress";
+  if (order.part_refunds?.some((r) => r.status === "processing" && r.id !== ownRefund)) return "Earlier refund still being checked";
+  return null;
+}
+
+/** The chosen books' copies a bulk refund would return for this order with the money for them, or why there are none. */
+export function bulkRefundPlan(
+  order: BulkRefundOrder & { total_amount: number; discount_amount: number | null },
+  isChosen: (item: ShippableItem) => boolean,
+): { selection: Record<string, number>; copies: number; amount: number } | { reason: string } {
+  const reason = bulkRefundBlocker(order);
+  if (reason) return { reason };
+  const left = unsentQuantities(order);
+  const items = (order.order_items ?? []).filter(isChosen);
+  const selection = Object.fromEntries(items.filter((item) => left[item.id] > 0).map((item) => [item.id, left[item.id]]));
+  const copies = Object.values(selection).reduce((sum, n) => sum + n, 0);
+  if (!copies) {
+    const dropped = items.every((item) => droppedCopies(order, item.id) >= item.quantity);
+    return { reason: dropped ? "Already refunded or cancelled" : "Already sent or booked with a courier" };
+  }
+  const amount = partRefundAmount(order, Number(order.total_amount), Number(order.discount_amount ?? 0), selection);
+  return amount > 0 ? { selection, copies, amount } : { reason: "No money left to refund" };
 }
 
 export const refundedTotal = (order: ShippableOrder) => paise(liveRefunds(order).reduce((sum, r) => sum + Number(r.amount), 0));
